@@ -62,7 +62,7 @@ function dataTable(cols, rows, sortIdx, desc) {
   function draw() {
     if (si >= 0) {
       const c = cols[si];
-      data.sort((a, b) => { const x = c.v(a), y = c.v(b); const r = (x == null) - (y == null) || (x > y) - (x < y); return sd ? -r : r; });
+      data.sort((a, b) => { const x = c.v(a), y = c.v(b), nx = x == null || Number.isNaN(x), ny = y == null || Number.isNaN(y); if (nx || ny) return nx - ny; const r = (x > y) - (x < y); return sd ? -r : r; });  // blanks always last
     }
     const head = h("tr", null, cols.map((c, i) => h("th", { class: (c.l ? "l " : "") + (c.v ? "" : "nosort"), onclick: c.v ? () => { if (si === i) sd = !sd; else { si = i; sd = !c.l; } draw(); } : null }, c.h + (i === si ? (sd ? " \u25BC" : " \u25B2") : ""))));
     wrap.replaceChildren(h("table", null, h("thead", null, head), h("tbody", null, data.map(r => h("tr", null, cols.map(c => h("td", { class: c.l ? "l" : "" }, c.r ? c.r(r) : fmt(c.v(r)))))))));
