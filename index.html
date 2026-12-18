@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dynasty sites</title><link rel="stylesheet" href="assets/style.css"></head>
+<body class="landing"><header class="top"><div class="wrap"><span class="brand">Dynasty News Network</span></div></header>
+<main class="wrap"><h1>Pick a dynasty</h1><div id="list" class="cards"></div></main>
+<script>
+(async () => {
+  const list = document.getElementById("list");
+  let dyns = [];
+  try { dyns = await (await fetch("dynasties.json", {cache: "no-cache"})).json(); } catch (e) {}
+  let shown = 0;
+  for (const d of dyns) {
+    try {
+      const m = await (await fetch(d.slug + "/data/meta.json", {cache: "no-cache"})).json();
+      const a = document.createElement("a"); a.className = "card"; a.href = d.slug + "/";
+      const t = document.createElement("strong"); t.textContent = m.name || d.name;
+      const s = document.createElement("span"); s.textContent = "Season " + m.season + (m.week_label ? " \u00b7 " + m.week_label : "");
+      a.append(t, s); list.append(a); shown++;
+    } catch (e) {}
+  }
+  if (!shown) list.textContent = "Nothing published yet.";
+})();
+</script></body></html>
