@@ -411,6 +411,13 @@ function gameLine(g) {
     teamCell(g.h, { short: true, rank: g.hr }), h("b", null, g.hs), streamsByGame.has(g.id) ? h("span", { class: "muted" }, "\u25B6") : null, h("a", { href: "#/game/" + season + "/" + g.id }, "box score"));
 }
 
+// Team page: a panel whose table is too wide for its column (so it would scroll sideways) moves to a full-width row below.
+function fitPanels(cols, wide) {
+  if (!cols.isConnected || window.innerWidth <= 820) return;
+  const over = [...cols.querySelectorAll(".panel[data-ord]")].filter(p => { const s = p.querySelector(".scroll"); return s && s.scrollWidth > s.clientWidth + 1; });
+  over.sort((a, b) => a.dataset.ord - b.dataset.ord);
+  for (const p of over) wide.append(p);
+}
 async function pageTeams() {
   const sd = await getSeason(season);
   const recs = new Map(); for (const rows of Object.values(sd.standings)) for (const r of rows) recs.set(r.team_id, r);
@@ -474,7 +481,12 @@ async function pageTeam(id) {
   const trivs = rivAll.items.filter(r => (r.a === id || r.b === id) && tm(r.a) && tm(r.b));
   const trivP = trivs.length ? h("div", { class: "panel" }, h("h2", null, "Rivalries"), trivs.map(r => { const o = r.a === id ? r.b : r.a; const mine = r.a === id ? r.aw : r.bw, theirs = r.a === id ? r.bw : r.aw; return h("div", { class: "gl rl" }, teamCell(o, { short: true }), h("b", null, mine + "-" + theirs + (r.ties ? "-" + r.ties : "")), r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null, r.trophy ? h("span", { class: "muted" }, "\uD83C\uDFC6 " + r.trophy.name) : null); }), h("p", null, h("a", { href: "#/rivalries" }, "All rivalries \u2192"))) : null;
   const tnews = relatedPanel("Team news", (await getNews(season)).items.filter(i => i.tm.includes(id)).slice(0, 5), season);
-  return [head, h("div", { class: "cols" }, h("div", null, sched, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history))];
+  for (const [p, o] of [[roster, 1], [leaders, 2], [sched, 3], [trecs, 4], [history, 5]]) if (p) p.dataset.ord = o;
+  const cols = h("div", { class: "cols" }, h("div", null, sched, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
+  const wide = h("div", { class: "wide" });
+  setTimeout(() => fitPanels(cols, wide), 0);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels(cols, wide));
+  return [head, cols, wide];
 }
 
 async function pageSchedule(params) {
