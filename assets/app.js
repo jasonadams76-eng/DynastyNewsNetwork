@@ -386,10 +386,10 @@ function logoOrInitials(id, cls) {
   return h("span", { class: "ph " + cls }, (t ? t.school : "?").split(/\s+/).map(w => w[0]).join("").slice(0, 3).toUpperCase());
 }
 
-// unplayed slots from before the latest played game were skipped over, so they are not "upcoming"
+// unplayed slots from an EARLIER week than the latest played game were skipped over, so they are not "upcoming"
 function upcomingOf(sd) {
   const mx = sd.games.reduce((m, g) => Math.max(m, g.o), -Infinity);
-  return (sd.up || []).filter(g => g.o > mx);
+  return (sd.up || []).filter(g => g.o >= mx);  // same week as the latest played game still counts
 }
 // ---------- scoreboard strip (top of every page) ----------
 let stripKey = null;
