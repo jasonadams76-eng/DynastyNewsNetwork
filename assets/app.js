@@ -640,6 +640,7 @@ async function searchBox() {
   document.addEventListener("click", e => { if (!box.contains(e.target) && e.target !== q) box.hidden = true; });
 }
 async function init() {
+  const heroLink = document.querySelector("a.hero"); if (heroLink) heroLink.setAttribute("href", "../");  // the banner goes back to the dynasty picker
   try {
     meta = await (await fetch("data/meta.json", { cache: "no-cache" })).json();
     const [tl, rk] = await Promise.all([getJSON("teams.json"), getJSON("rankings.json", true)]);
