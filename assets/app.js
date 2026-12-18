@@ -398,12 +398,20 @@ function sbRow(id, score, rank, lose) {
   return h("div", { class: "tr" + (lose ? " lose" : "") }, logoOrInitials(id, "lg"),
     h("span", { class: "n" }, rank ? h("span", { class: "rk" }, rank) : null, t ? t.short : "TBD"), h("span", { class: "sc" }, score == null ? "" : score));
 }
+// small print for postseason games: the bowl, the playoff round, or both
+function postNote(g) {
+  const wk = String(g.wk || ""), round = { CFP1: "CFP First Round", CFPQ: "CFP Quarterfinal", CFPS: "CFP Semifinal", NC: "National Championship", CC: "Conference Championship" }[wk]
+    || ((g.po || wk.startsWith("CFP")) ? String(g.wl || "").replace(/\s*\/\s*Bowl Game/i, "") : "");
+  if (g.bowl) return round && wk !== "CFP1" ? g.bowl + " \u00b7 " + round.replace(/^CFP /, "") : g.bowl;
+  return round;
+}
 function sbCard(g, up) {
   const sl = streamsByGame.get(g.id);
   const chip = sl && sl.length ? h("a", { class: "w", href: sl[0].u, target: "_blank", rel: "noopener noreferrer", title: "Watch", onclick: e => e.stopPropagation() }, "\u25B6 Watch") : null;
   return h("div", { class: "gc", onclick: () => { location.hash = "#/game/" + season + "/" + g.id; } },
     h("div", { class: "st" }, h("span", null, up ? "Upcoming" : "Final" + (g.ot ? " / OT" : "")), chip),
-    sbRow(g.a, up ? null : g.as, g.ar, !up && g.as < g.hs), sbRow(g.h, up ? null : g.hs, g.hr, !up && g.hs < g.as));
+    sbRow(g.a, up ? null : g.as, g.ar, !up && g.as < g.hs), sbRow(g.h, up ? null : g.hs, g.hr, !up && g.hs < g.as),
+    postNote(g) ? h("div", { class: "pn", title: postNote(g) }, postNote(g)) : null);
 }
 async function renderStrip() {
   const el = document.getElementById("sb"); if (!el) return;
@@ -637,6 +645,12 @@ async function pageGame(s, gid) {
     const o = [h("p", { class: "muted" }, g.wl + ", " + s + " \u00b7 Not played yet" + (gameNote(g) ? " \u00b7 " + gameNote(g) : "")),
       h("div", { class: "panel score" }, h("div", null, teamCell(g.a)), h("div", { class: "big" }, "at"), h("div", null, teamCell(g.h)))];
     const slu = streamsByGame.get(g.id) || []; if (slu.length) o.push(watchPanel(slu));
+    // the bot's preview (and prediction) for this matchup, if it has written one
+    const same = i => (i.k === "preview" || i.k === "prediction") && String(i.wk) === String(g.wk) && i.tm.length === 2 && i.tm.includes(g.a) && i.tm.includes(g.h);
+    for (const it of (await getNews(+s)).items.filter(same).sort((a, b) => (a.k === "preview" ? 0 : 1) - (b.k === "preview" ? 0 : 1))) {
+      o.push(h("div", { class: "panel article" }, h("div", { class: "meta" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Preview")),
+        h("h2", null, it.t), renderMd(it.b), h("p", null, h("a", { href: "#/news/" + s + "/" + it.id }, "Open in News \u2192"))));
+    }
     return o;
   }
   const st = await getStats(+s);
