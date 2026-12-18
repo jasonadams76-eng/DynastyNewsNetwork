@@ -304,7 +304,7 @@ async function pageRecruiting(params) {
       h("p", { class: "muted" }, [cl.total + " signees", sb, cl.hs + " HS, " + cl.jc + " JUCO, " + cl.tr + " transfers"].filter(Boolean).join(" \u00b7 ")),
       dataTable([
         { h: "Name", l: true, v: s => s.n, r: s => s.n },
-        { h: "Pos", l: true, v: s => s.pos }, { h: "Stars", v: s => s.st || 0, r: s => h("span", { class: "stars" }, starsText(s.st)) },
+        { h: "Pos", l: true, v: s => posKey(s.pos), r: s => s.pos }, { h: "Stars", v: s => s.st || 0, r: s => h("span", { class: "stars" }, starsText(s.st)) },
         { h: "NAT", v: s => s.nr, r: s => (s.nr ? "#" + s.nr : "\u2013") }, { h: "Pos", v: s => s.pr, r: s => (s.pr ? "#" + s.pr : "\u2013") },
         { h: "State", v: s => s.sr, r: s => (s.sr ? "#" + s.sr : "\u2013") },
         { h: "Type", l: true, v: s => s.k, r: s => (KIND_NAME[s.k] || s.k) + (s.k === "TR" && s.lab ? " (" + s.lab + ")" : "") },
@@ -393,6 +393,14 @@ function upcomingOf(sd) {
 }
 // ---------- scoreboard strip (top of every page) ----------
 let stripKey = null;
+// custom position order for sorting: offense, defense, special teams (aliases sort together)
+const POS_ORDER = ["QB", "HB", "FB", "WR", "TE", "LT", "LG", "C", "RG", "RT", "OL", "LE", "DT", "RE", "DL", "SAM", "MIKE", "WILL", "LB", "CB", "FS", "SS", "S", "K", "P", "LS"];
+const POS_ALIAS = { RB: "HB", LEDGE: "LE", REDGE: "RE", MLB: "MIKE", MLBM: "MIKE", OLB: "LB", ROLB: "SAM", LOLB: "WILL", HALFBACK: "HB" };
+function posKey(p) {
+  const u = String(p || "").trim().toUpperCase(); if (!u) return null;
+  const i = POS_ORDER.indexOf(POS_ALIAS[u] || u);
+  return i >= 0 ? String(i).padStart(2, "0") : "99" + u;
+}
 function sbRow(id, score, rank, lose) {
   const t = tm(id);
   return h("div", { class: "tr" + (lose ? " lose" : "") }, logoOrInitials(id, "lg"),
@@ -578,7 +586,7 @@ async function pageTeam(id) {
   const pl = ros.filter(p => p.t === id);
   const roster = h("div", { class: "panel" }, h("h2", null, season + " roster"), pl.length ? dataTable([
     { h: "Player", l: true, v: p => p.name, r: p => h("a", { href: "#/player/" + encodeURIComponent(p.pk) }, p.name) },
-    { h: "Pos", l: true, v: p => p.pos || "" }, { h: "Class", l: true, v: p => p.cls || "" },
+    { h: "Pos", l: true, v: p => posKey(p.pos), r: p => p.pos || "" }, { h: "Class", l: true, v: p => p.cls || "" },
     { h: "Ht", v: p => p.h, r: p => (p.h ? Math.floor(p.h / 12) + "'" + (p.h % 12) + '"' : "\u2013") }, { h: "Wt", v: p => p.w },
     { h: "State", l: true, v: p => p.st || "" },
   ], pl) : h("p", { class: "muted" }, offMsg(sd, "the roster") || "No roster on file."));
