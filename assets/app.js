@@ -348,46 +348,170 @@ async function pageCoach(name) {
 }
 
 // ---------- pages ----------
+// ---------- team colours (taken from the logo, so no extra data needs publishing) ----------
+const colorCache = new Map();
+function teamColor(id) {
+  if (colorCache.has(id)) return colorCache.get(id);
+  const t = tm(id);
+  const p = new Promise(res => {
+    if (!t || !t.logo) return res(null);
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = c.height = 40;
+        const x = c.getContext("2d"); x.drawImage(im, 0, 0, 40, 40);
+        const d = x.getImageData(0, 0, 40, 40).data, buckets = new Map();
+        for (let i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 200) continue;
+          const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn;
+          if (!mx || dl / mx < 0.35 || mx < 0.25 || mx > 0.97) continue;
+          let hue = mx === r ? ((g - b) / dl) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; hue *= 60; if (hue < 0) hue += 360;
+          const k = Math.round(hue / 20) % 18, e = buckets.get(k) || { n: 0, h: 0, s: 0 };
+          let dd = hue - k * 20; if (dd > 180) dd -= 360; if (dd < -180) dd += 360; e.n++; e.h += dd; e.s += dl / mx; e.k = k; buckets.set(k, e);
+        }
+        let best = null; for (const e of buckets.values()) if (!best || e.n > best.n) best = e;
+        if (!best) return res(null);
+        res("hsl(" + ((Math.round(best.k * 20 + best.h / best.n) + 360) % 360) + " " + Math.max(55, Math.min(80, best.s / best.n * 100)).toFixed(0) + "% 36%)");
+      } catch (e) { res(null); }
+    };
+    im.onerror = () => res(null);
+    im.src = t.logo;
+  });
+  colorCache.set(id, p);
+  return p;
+}
+function logoOrInitials(id, cls) {
+  const t = tm(id);
+  if (t && t.logo) return h("img", { class: cls, src: t.logo, alt: "", loading: "lazy" });
+  return h("span", { class: "ph " + cls }, (t ? t.school : "?").split(/\s+/).map(w => w[0]).join("").slice(0, 3).toUpperCase());
+}
+
+// unplayed slots from before the latest played game were skipped over, so they are not "upcoming"
+function upcomingOf(sd) {
+  const mx = sd.games.reduce((m, g) => Math.max(m, g.o), -Infinity);
+  return (sd.up || []).filter(g => g.o > mx);
+}
+// ---------- scoreboard strip (top of every page) ----------
+let stripKey = null;
+function sbRow(id, score, rank, lose) {
+  const t = tm(id);
+  return h("div", { class: "tr" + (lose ? " lose" : "") }, logoOrInitials(id, "lg"),
+    h("span", { class: "n" }, rank ? h("span", { class: "rk" }, rank) : null, t ? t.short : "TBD"), h("span", { class: "sc" }, score == null ? "" : score));
+}
+function sbCard(g, up) {
+  const sl = streamsByGame.get(g.id);
+  const chip = sl && sl.length ? h("a", { class: "w", href: sl[0].u, target: "_blank", rel: "noopener noreferrer", title: "Watch", onclick: e => e.stopPropagation() }, "\u25B6 Watch") : null;
+  return h("div", { class: "gc", onclick: () => { location.hash = "#/game/" + season + "/" + g.id; } },
+    h("div", { class: "st" }, h("span", null, up ? "Upcoming" : "Final" + (g.ot ? " / OT" : "")), chip),
+    sbRow(g.a, up ? null : g.as, g.ar, !up && g.as < g.hs), sbRow(g.h, up ? null : g.hs, g.hr, !up && g.hs < g.as));
+}
+async function renderStrip() {
+  const el = document.getElementById("sb"); if (!el) return;
+  const sd = await getSeason(season);
+  const all = [...sd.games.map(g => [g, false]), ...upcomingOf(sd).map(g => [g, true])].sort((a, b) => a[0].o - b[0].o);
+  if (!all.length) { el.hidden = true; return; }
+  el.hidden = false;
+  const old = el.querySelector(".strip"), keep = old ? old.scrollLeft : 0;
+  const strip = h("div", { class: "strip" }); let last = null; const upWl = (all.find(([, u]) => u) || [{}])[0].wl;
+  for (const [g, up] of all) {
+    if (g.wl !== last) { last = g.wl; strip.append(h("div", { class: "wk" + (g.wl === upWl ? " cur" : "") }, h("small", null, String(season)), h("b", null, g.wl))); }
+    strip.append(sbCard(g, up));
+  }
+  el.replaceChildren(h("div", { class: "wrap sbin" }, h("div", { class: "sbl" }, h("small", null, "Scoreboard"), h("b", null, season === meta.season && meta.week_label ? meta.week_label : String(season))), strip));
+  const key = SLUG + ":" + season;
+  if (stripKey !== key) { stripKey = key; requestAnimationFrame(() => { const m = strip.querySelector(".wk.cur"); strip.scrollLeft = m ? m.offsetLeft : strip.scrollWidth; }); }
+  else requestAnimationFrame(() => { strip.scrollLeft = keep; });
+}
+
+// ---------- home page ----------
 async function pageHome() {
   const sd = await getSeason(season);
-  const out = [h("h1", null, meta.name), h("p", { class: "muted" }, "Season " + season + (season === meta.season && meta.week_label ? " \u00b7 " + meta.week_label : ""))];
-  const left = h("div"), right = h("div");
-  const nws = (await getNews(season)).items.slice(0, 4);
-  if (nws.length) left.append(h("div", { class: "panel" }, h("h2", null, "Latest news"), nws.map(it => storyRow(it, season)), h("p", null, h("a", { href: "#/news" }, "All stories \u2192"))));
-  const stand = Object.entries(sd.standings);
-  if (!stand.length) left.append(h("div", { class: "panel" }, offMsg(sd) || "No games have been played in " + season + " yet."));
-  for (const [conf, rows] of stand) {
-    left.append(h("div", { class: "panel" }, h("h2", null, conf), dataTable([
-      { h: "Team", l: true, r: r => teamCell(r.team_id) },
-      { h: "Conf", r: r => rec(r.cw, r.cl) }, { h: "Overall", r: r => rec(r.w, r.l) },
-      { h: "PF", v: r => r.pf }, { h: "PA", v: r => r.pa }, { h: "Streak", r: r => r.streak },
-    ], rows)));
+  const news = (await getNews(season)).items.slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  const off = offMsg(sd);
+  const out = [];
+  // lead story + headlines
+  const top = h("div", { class: "hm-top" });
+  if (news.length) {
+    const lead = news.find(n => n.k === "recap" && n.tm.filter(id => tm(id)).length >= 2) || news[0];
+    const lt = lead.tm.filter(id => tm(id)), t1 = lt[0], t2 = lt.length > 1 ? lt[1] : null;
+    const bg = h("div", { class: "bg" });
+    const wm = (id, side) => id != null && tm(id).logo ? h("img", { class: "wm " + side, src: tm(id).logo, alt: "" }) : null;
+    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, wm(t1, t2 != null ? "l" : "r"), wm(t2, "r"), h("div", { class: "shade" }),
+      h("div", { class: "in" }, h("span", { class: "pill" }, KIND_LABEL[lead.k] || "Story"), h("div", { class: "ttl" }, lead.t), h("p", null, excerpt(lead.b)),
+        h("div", { class: "meta" }, (lead.wl ? lead.wl + ", " : "") + season + "  \u00b7  Read the full story \u2192"))));
+    Promise.all([t1 != null ? teamColor(t1) : null, t2 != null ? teamColor(t2) : null]).then(([c1, c2]) => {
+      if (c1 || c2) bg.style.background = "linear-gradient(110deg," + (c1 || c2) + " 0%,#0d1422 50%," + (c2 || c1) + " 100%)";
+    });
+    const rest = news.filter(n => n !== lead).slice(0, 5);
+    top.append(h("div", { class: "panel hm-heads" }, h("h2", { class: "hm" }, "Top headlines", h("a", { href: "#/news" }, "All news \u2192")),
+      rest.map(n => { const tt = n.tm.find(id => tm(id)); return h("a", { class: "li", href: "#/news/" + season + "/" + n.id },
+        h("span", { class: "dot" }, tt != null ? logoOrInitials(tt, "lg") : null),
+        h("div", null, h("div", { class: "k" }, KIND_LABEL[n.k] || "Story"), h("div", { class: "t" }, n.t), h("div", { class: "m" }, n.wl || ""))); })));
+  } else if (off) out.push(h("div", { class: "panel" }, off));
+  if (top.children.length) out.push(top);
+
+  const row = h("div", { class: "hm-row" });
+  // game to watch: the featured upcoming game, else this season's Game of the Week
+  const upc = upcomingOf(sd);
+  let wg = null, wkU = [];
+  if (upc.length) {
+    const o0 = Math.min(...upc.map(g => g.o)); wkU = upc.filter(g => g.o === o0);
+    wg = wkU.find(g => tm(g.a) && tm(g.h) && tm(g.a).human && tm(g.h).human) || wkU.find(g => g.ar || g.hr) || wkU[0];
   }
-  const gt = (await getGotw()).items.filter(x => x.s === season && tm(x.h) && tm(x.a)).sort((a, b) => a.o - b.o).pop();
-  if (gt) {
-    const gg = gt.g ? sd.games.find(x => x.id === gt.g) : null;
-    right.append(h("div", { class: "panel" }, h("h2", null, "\u2B50 Game of the Week"), h("p", { class: "muted" }, gt.wl + ", " + season),
-      gg ? gameLine(gg) : h("div", { class: "gl" }, teamCell(gt.a, { short: true }), h("span", { class: "muted" }, "at"), teamCell(gt.h, { short: true }), h("span", { class: "muted" }, "upcoming"))));
+  if (wg) {
+    const mkt = id => h("div", { class: "tm2" }, logoOrInitials(id, "big"), tm(id) ? tm(id).short : "TBD");
+    const sl = streamsByGame.get(wg.id);
+    const also = wkU.filter(g => g !== wg).slice(0, 5);
+    row.append(h("div", { class: "panel" }, h("h2", { class: "hm" }, "\u2B50 Game to watch", h("a", { href: "#/schedule" }, "Schedule \u2192")),
+      h("div", { class: "vs2" }, mkt(wg.a), h("span", { class: "muted" }, "at"), mkt(wg.h)),
+      h("div", { class: "ctr muted" }, wg.wl + ", " + season),
+      h("div", { class: "ctr" }, sl && sl.length ? h("a", { class: "btn alt", href: sl[0].u, target: "_blank", rel: "noopener noreferrer" }, "\u25B6 Watch live") : h("a", { class: "btn", href: "#/game/" + season + "/" + wg.id }, "Matchup details")),
+      also.length ? h("div", { class: "sub" }, "Also this week") : null,
+      also.map(g => h("a", { class: "li sm", href: "#/game/" + season + "/" + g.id }, h("span", { class: "dot" }, logoOrInitials(g.a, "lg")),
+        h("div", { class: "t" }, tm(g.a) ? tm(g.a).short : "TBD", " ", h("span", { class: "muted" }, "at"), " ", tm(g.h) ? tm(g.h).short : "TBD"),
+        streamsByGame.has(g.id) ? h("span", { class: "pill live" }, "\u25B6 Watch") : null))));
+  } else {
+    const gt = (await getGotw()).items.filter(x => x.s === season && tm(x.h) && tm(x.a)).sort((a, b) => a.o - b.o).pop();
+    if (gt) {
+      const gg = gt.g ? sd.games.find(x => x.id === gt.g) : null;
+      row.append(h("div", { class: "panel" }, h("h2", { class: "hm" }, "\u2B50 Game of the Week"), h("p", { class: "muted" }, gt.wl + ", " + season),
+        gg ? gameLine(gg) : h("div", { class: "gl" }, teamCell(gt.a, { short: true }), h("span", { class: "muted" }, "at"), teamCell(gt.h, { short: true }))));
+    }
   }
+  // power rankings with movement
   const rk = rankings.seasons[String(season)];
   if (rk) {
     const weeks = Object.keys(rk).sort((a, b) => (rankings.weeks[a] ? rankings.weeks[a].o : 99) - (rankings.weeks[b] ? rankings.weeks[b].o : 99));
-    const wk = weeks[weeks.length - 1];
-    right.append(h("div", { class: "panel" }, h("h2", null, "DNN " + rankings.label), h("p", { class: "muted" }, (rankings.weeks[wk] ? rankings.weeks[wk].l : wk) + ", " + season),
-      h("ol", { class: "ranklist" }, rk[wk].map((id, i) => h("li", null, h("b", null, i + 1), teamCell(id))))));
+    const cur = rk[weeks[weeks.length - 1]], prev = weeks.length > 1 ? rk[weeks[weeks.length - 2]] : null;
+    const wlab = rankings.weeks[weeks[weeks.length - 1]] ? rankings.weeks[weeks[weeks.length - 1]].l : weeks[weeks.length - 1];
+    row.append(h("div", { class: "panel" }, h("h2", { class: "hm" }, "DNN " + rankings.label), h("p", { class: "muted", style: "margin:0 0 6px" }, wlab + ", " + season),
+      cur.map((id, i) => { const pi = prev ? prev.indexOf(id) : -1, d = pi < 0 ? 0 : pi - i;
+        return h("div", { class: "rank" }, h("span", { class: "no" }, i + 1), h("span", { class: "nm" }, teamCell(id, { short: true })),
+          h("span", { class: "mv " + (d > 0 ? "up" : d < 0 ? "dn" : "eq") }, d > 0 ? "\u25B2 " + d : d < 0 ? "\u25BC " + -d : "\u2013")); })));
   }
-  const played = sd.games; const wks = weekChoices(played);
+  // latest results
+  const wks = weekChoices(sd.games);
   if (wks.length) {
     const last = wks[wks.length - 1];
-    right.append(h("div", { class: "panel" }, h("h2", null, "Latest results"), h("p", { class: "muted" }, last.wl),
-      played.filter(g => g.wk === last.wk).map(g => gameLine(g))));
+    row.append(h("div", { class: "panel" }, h("h2", { class: "hm" }, "Latest results"), h("p", { class: "muted", style: "margin:0 0 6px" }, last.wl),
+      sd.games.filter(g => g.wk === last.wk).map(g => gameLine(g))));
   }
-  const upc = sd.up || [];
-  if (upc.length) {
-    const o0 = Math.min(...upc.map(g => g.o)), nx = upc.filter(g => g.o === o0);
-    right.append(h("div", { class: "panel" }, h("h2", null, "Upcoming games"), h("p", { class: "muted" }, nx[0].wl + ", " + season), ...nx.map(g => upLine(g))));
-  }
-  out.push(h("div", { class: "cols" }, left, right));
+  if (row.children.length) out.push(row);
+
+  // standings: overall record first, then conference record
+  const srows = Object.entries(sd.standings).flatMap(([c, rows]) => rows.map(r => ({ ...r, c })));
+  if (srows.length) {
+    const wp = r => (r.w + r.l ? r.w / (r.w + r.l) : 0);
+    out.push(h("div", { class: "panel" }, h("h2", { class: "hm" }, "Standings"), dataTable([
+      { h: "Team", l: true, v: r => tm(r.team_id) ? tm(r.team_id).school : "", r: r => teamCell(r.team_id) },
+      { h: "Overall", v: r => wp(r) * 1000 + r.w, r: r => h("b", null, rec(r.w, r.l)) },
+      { h: "Conf", v: r => (r.cw + r.cl ? r.cw / (r.cw + r.cl) : 0), r: r => rec(r.cw, r.cl) },
+      { h: "PF", v: r => r.pf }, { h: "PA", v: r => r.pa }, { h: "Streak", r: r => r.streak },
+      { h: "Conference", l: true, v: r => r.c, r: r => h("span", { class: "muted" }, r.c) },
+    ], srows, 1, true)));
+  } else if (!news.length && off) { /* offseason message already shown */ }
+  else if (!news.length) out.push(h("div", { class: "panel" }, "No games have been played in " + season + " yet."));
+  if (!out.length) out.push(h("div", { class: "panel" }, off || "Nothing to show for " + season + " yet."));
   return out;
 }
 const WATCH_STYLE = "margin-left:8px";
@@ -623,6 +747,7 @@ async function route() {
   const params = new URLSearchParams(query || "");
   const page = parts[0] || "home";
   for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" ? "stats" : page === "coach" ? "coaches" : page));
+  renderStrip().catch(console.error);
   try {
     let out;
     if (page === "home") out = await pageHome();
