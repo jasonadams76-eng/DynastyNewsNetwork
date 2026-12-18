@@ -48,6 +48,11 @@ function sideOf(g, tid) {
 }
 function gameNote(g) { const n = g.bowl || (g.po ? "CFP" : "") || (g.ot ? "OT" : ""); return gotwIds.has(g.id) ? "\u2B50 Game of the Week" + (n ? " \u00b7 " + n : "") : n; }
 function pillLink(label, href, on) { return h("a", { href, class: on ? "on" : "" }, label); }
+// friendly note for pages that would be blank because the current season has no games or schedule yet
+function offMsg(sd, what) {
+  return season === meta.season && !sd.games.length && !(sd.up || []).length
+    ? "\uD83C\uDFC8 It's still the offseason \u2014 " + (what || "games") + " will show up here once the " + season + " schedule is loaded." : null;
+}
 function yearsOptions() { return meta.seasons.length ? meta.seasons : [meta.season]; }
 
 // sortable table: cols = [{h, v(row)->sort value, r(row)->node, l:left-align}]
@@ -157,7 +162,7 @@ async function pageNews(params) {
   const wlist = [...weeks.values()].sort((a, b) => a.o - b.o);
   const tlist = [...teams.values()].filter(t => t.human && items.some(i => i.tm.includes(t.id))).sort((a, b) => a.school.localeCompare(b.school));
   const head = [h("h1", null, season + " news")];
-  if (!items.length) return [...head, h("p", { class: "muted" }, "No stories have been saved for " + season + " yet.")];
+  if (!items.length) return [...head, h("p", { class: "muted" }, offMsg(await getSeason(season), "game stories") || "No stories have been saved for " + season + " yet.")];
   head.push(h("div", { class: "pills" }, pillLink("All", "#/news?" + new URLSearchParams({ type: "all", team: tid, week: wk }), kind === "all"),
     kinds.map(k => pillLink(KIND_PILL[k], "#/news?" + new URLSearchParams({ type: k, team: tid, week: wk }), kind === k))));
   head.push(h("div", { class: "filters" }, select([["all", "All weeks"], ...wlist.map(w => [w.wk, w.wl])], wk, v => upd("week", v)),
@@ -350,7 +355,7 @@ async function pageHome() {
   const nws = (await getNews(season)).items.slice(0, 4);
   if (nws.length) left.append(h("div", { class: "panel" }, h("h2", null, "Latest news"), nws.map(it => storyRow(it, season)), h("p", null, h("a", { href: "#/news" }, "All stories \u2192"))));
   const stand = Object.entries(sd.standings);
-  if (!stand.length) left.append(h("div", { class: "panel" }, "No games have been played in " + season + " yet."));
+  if (!stand.length) left.append(h("div", { class: "panel" }, offMsg(sd) || "No games have been played in " + season + " yet."));
   for (const [conf, rows] of stand) {
     left.append(h("div", { class: "panel" }, h("h2", null, conf), dataTable([
       { h: "Team", l: true, r: r => teamCell(r.team_id) },
@@ -430,14 +435,14 @@ async function pageTeam(id) {
     { h: "Week", l: true, r: g => g.wl }, { h: "Opponent", l: true, r: g => { const s = sideOf(g, id); return [s.home ? "vs " : "at ", teamCell(s.opp, { rank: s.oppRank })]; } },
     { h: "Result", l: true, r: g => { if (g.up) return [h("a", { href: "#/game/" + season + "/" + g.id }, "Upcoming"), ...watchLinks(g.id)]; const s = sideOf(g, id); const w = s.mine > s.theirs; return [h("a", { href: "#/game/" + season + "/" + g.id }, h("span", { class: w ? "W" : "L" }, w ? "W " : "L "), s.mine + "-" + s.theirs), ...watchLinks(g.id)]; } },
     { h: "", l: true, r: g => gameNote(g) },
-  ], schedRows) : h("p", { class: "muted" }, "No games yet."));
+  ], schedRows) : h("p", { class: "muted" }, offMsg(sd) || "No games yet."));
   const pl = ros.filter(p => p.t === id);
   const roster = h("div", { class: "panel" }, h("h2", null, season + " roster"), pl.length ? dataTable([
     { h: "Player", l: true, v: p => p.name, r: p => h("a", { href: "#/player/" + encodeURIComponent(p.pk) }, p.name) },
     { h: "Pos", l: true, v: p => p.pos || "" }, { h: "Class", l: true, v: p => p.cls || "" },
     { h: "Ht", v: p => p.h, r: p => (p.h ? Math.floor(p.h / 12) + "'" + (p.h % 12) + '"' : "\u2013") }, { h: "Wt", v: p => p.w },
     { h: "State", l: true, v: p => p.st || "" },
-  ], pl) : h("p", { class: "muted" }, "No roster on file."));
+  ], pl) : h("p", { class: "muted" }, offMsg(sd, "the roster") || "No roster on file."));
   const leaders = h("div", { class: "panel" }, h("h2", null, "Team leaders"));
   for (const [cat, label] of CATS) {
     const rows = st.entries.filter(e => e.cat === cat && e.team_id === id);
@@ -446,6 +451,7 @@ async function pageTeam(id) {
     const si = cols.findIndex(c => c.h === key);
     leaders.append(h("h3", null, label), dataTable([{ h: "Player", l: true, v: e => e.name, r: e => h("a", { href: "#/player/" + encodeURIComponent(e.pk) }, e.name) }, { h: "GP", v: e => e.games }, ...cols], rows, si + 2, true));
   }
+  if (leaders.children.length === 1) leaders.append(h("p", { class: "muted" }, offMsg(sd, "stats") || "No stats recorded yet."));
   // history across seasons
   const hist = [];
   for (const y of yearsOptions()) {
@@ -485,7 +491,7 @@ async function pageSchedule(params) {
     { h: "Week", l: true, v: g => g.o, r: g => g.wl }, { h: "Away", l: true, r: g => teamCell(g.a, { rank: g.ar }) }, { h: "", v: g => g.as, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.as) },
     { h: "Home", l: true, r: g => teamCell(g.h, { rank: g.hr }) }, { h: "", v: g => g.hs, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.hs) },
     { h: "", l: true, r: g => g.up ? ["Upcoming", gameNote(g) ? " \u00b7 " + gameNote(g) : ""] : gameNote(g) }, { h: "", l: true, r: g => [h("a", { href: "#/game/" + season + "/" + g.id }, g.up ? "matchup" : "box score"), ...watchLinks(g.id)] },
-  ], games, 0)) : h("p", { class: "muted" }, "No games match.")];
+  ], games, 0)) : h("p", { class: "muted" }, offMsg(sd) || "No games match.")];
 }
 
 async function pageGame(s, gid) {
@@ -553,7 +559,7 @@ async function pageStats(params) {
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)),
       select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)),
       scope === "season" ? select([["all", "Whole season"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)) : null)];
-  if (!rows.length) return [...head, h("p", { class: "muted" }, "No stats recorded for this selection.")];
+  if (!rows.length) return [...head, h("p", { class: "muted" }, offMsg(sd0, "stats") || "No stats recorded for this selection.")];
   const cols = statCols(cat, rows, r => r.t, true);
   const si = cols.findIndex(c => c.h === DEFSORT[cat]);
   return [...head, h("div", { class: "panel" }, dataTable([
@@ -649,7 +655,8 @@ async function init() {
     for (const x of (await getGotw()).items) if (x.g) gotwIds.add(x.g);
     for (const x of ((await getJSON("streams.json", true)) || { items: [] }).items) { if (!/^https:\/\//.test(x.u)) continue; if (!streamsByGame.has(x.g)) streamsByGame.set(x.g, []); streamsByGame.get(x.g).push(x); }
     const years = yearsOptions(); let saved = null; try { saved = +localStorage.getItem("season-" + SLUG); } catch (e) {}
-    season = years.includes(saved) ? saved : (years.includes(meta.season) ? meta.season : years[0]);
+    const def = years.includes(meta.default_season) ? meta.default_season : (years.includes(meta.season) ? meta.season : years[0]);
+    season = years.includes(saved) ? saved : def;
     const sel = document.getElementById("season");
     sel.replaceChildren(...years.map(y => h("option", { value: y }, y)));
     sel.value = String(season);
