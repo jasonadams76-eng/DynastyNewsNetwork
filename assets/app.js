@@ -377,8 +377,29 @@ async function pageHome() {
     right.append(h("div", { class: "panel" }, h("h2", null, "Latest results"), h("p", { class: "muted" }, last.wl),
       played.filter(g => g.wk === last.wk).map(g => gameLine(g))));
   }
+  const upc = sd.up || [];
+  if (upc.length) {
+    const o0 = Math.min(...upc.map(g => g.o)), nx = upc.filter(g => g.o === o0);
+    right.append(h("div", { class: "panel" }, h("h2", null, "Upcoming games"), h("p", { class: "muted" }, nx[0].wl + ", " + season), ...nx.map(g => upLine(g))));
+  }
   out.push(h("div", { class: "cols" }, left, right));
   return out;
+}
+const WATCH_STYLE = "margin-left:8px";
+function watchLinks(gid) {
+  const sl = streamsByGame.get(gid) || []; if (!sl.length) return [];
+  const seen = new Set(), dup = new Set(); for (const x of sl) { if (seen.has(x.svc)) dup.add(x.svc); seen.add(x.svc); }
+  return sl.map(x => h("a", { href: x.u, target: "_blank", rel: "noopener noreferrer", style: WATCH_STYLE, title: "Watch" + (x.by ? " \u00b7 " + x.by : "") },
+    "\u25B6 " + (sl.length === 1 ? "Watch" : (SVC_NAME[x.svc] || "Watch") + (dup.has(x.svc) && x.by ? " (" + x.by + ")" : ""))));
+}
+function watchPanel(sl) {
+  return h("div", { class: "panel" }, h("h2", null, "\u25B6 Watch"), sl.map(x => h("div", { class: "gl rl" },
+    h("a", { href: x.u, target: "_blank", rel: "noopener noreferrer" }, "Watch on " + (SVC_NAME[x.svc] || "stream")),
+    x.by ? h("span", { class: "muted" }, x.by) : null, x.t && tm(x.t) ? teamCell(x.t, { short: true }) : null)));
+}
+function upLine(g) {
+  return h("div", { class: "gl rl" }, teamCell(g.a, { short: true }), h("span", { class: "muted" }, "at"), teamCell(g.h, { short: true }),
+    ...watchLinks(g.id), h("a", { href: "#/game/" + season + "/" + g.id, style: WATCH_STYLE }, "matchup"));
 }
 function gameLine(g) {
   return h("div", { class: "gl" }, teamCell(g.a, { short: true, rank: g.ar }), h("b", null, g.as), h("span", { class: "muted" }, "at"),
@@ -404,11 +425,12 @@ async function pageTeam(id) {
   const head = h("div", { class: "head" }, t.logo ? h("img", { class: "logo lg", src: t.logo, alt: "" }) : null,
     h("div", null, h("h1", null, t.school), h("div", { class: "muted" }, [sd.conf[id] || t.conf || "", sd.coaches[id] || t.coach ? " \u00b7 Coach " + (sd.coaches[id] || t.coach) : "", r ? " \u00b7 " + rec(r.w, r.l) + (r.cw + r.cl ? " (" + rec(r.cw, r.cl) + " conf)" : "") : "", season === meta.season && t.rank ? " \u00b7 Ranked #" + t.rank : ""].join(""))));
   const games = sd.games.filter(g => g.h === id || g.a === id);
-  const sched = h("div", { class: "panel" }, h("h2", null, season + " schedule"), games.length ? dataTable([
+  const schedRows = [...sd.games, ...(sd.up || [])].filter(g => g.h === id || g.a === id).sort((a, b) => a.o - b.o);
+  const sched = h("div", { class: "panel" }, h("h2", null, season + " schedule"), schedRows.length ? dataTable([
     { h: "Week", l: true, r: g => g.wl }, { h: "Opponent", l: true, r: g => { const s = sideOf(g, id); return [s.home ? "vs " : "at ", teamCell(s.opp, { rank: s.oppRank })]; } },
-    { h: "Result", l: true, r: g => { const s = sideOf(g, id); const w = s.mine > s.theirs; return h("a", { href: "#/game/" + season + "/" + g.id }, h("span", { class: w ? "W" : "L" }, w ? "W " : "L "), s.mine + "-" + s.theirs); } },
+    { h: "Result", l: true, r: g => { if (g.up) return [h("a", { href: "#/game/" + season + "/" + g.id }, "Upcoming"), ...watchLinks(g.id)]; const s = sideOf(g, id); const w = s.mine > s.theirs; return [h("a", { href: "#/game/" + season + "/" + g.id }, h("span", { class: w ? "W" : "L" }, w ? "W " : "L "), s.mine + "-" + s.theirs), ...watchLinks(g.id)]; } },
     { h: "", l: true, r: g => gameNote(g) },
-  ], games) : h("p", { class: "muted" }, "No games yet."));
+  ], schedRows) : h("p", { class: "muted" }, "No games yet."));
   const pl = ros.filter(p => p.t === id);
   const roster = h("div", { class: "panel" }, h("h2", null, season + " roster"), pl.length ? dataTable([
     { h: "Player", l: true, v: p => p.name, r: p => h("a", { href: "#/player/" + encodeURIComponent(p.pk) }, p.name) },
@@ -452,22 +474,29 @@ async function pageTeam(id) {
 async function pageSchedule(params) {
   const sd = await getSeason(season);
   const wk = params.get("week") || "all", tid = params.get("team") || "all";
-  const wks = weekChoices(sd.games);
+  const allG = [...sd.games, ...(sd.up || [])].sort((a, b) => a.o - b.o);
+  const wks = weekChoices(allG);
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/schedule?" + p; };
   const hs = [...teams.values()].filter(t => t.human).sort((a, b) => a.school.localeCompare(b.school));
   const filters = h("div", { class: "filters" }, select([["all", "All weeks"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)),
     select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)));
-  const games = sd.games.filter(g => (wk === "all" || g.wk === wk) && (tid === "all" || String(g.h) === tid || String(g.a) === tid));
+  const games = allG.filter(g => (wk === "all" || g.wk === wk) && (tid === "all" || String(g.h) === tid || String(g.a) === tid));
   return [h("h1", null, season + " schedule"), filters, games.length ? h("div", { class: "panel" }, dataTable([
-    { h: "Week", l: true, v: g => g.o, r: g => g.wl }, { h: "Away", l: true, r: g => teamCell(g.a, { rank: g.ar }) }, { h: "", v: g => g.as, r: g => h("b", null, g.as) },
-    { h: "Home", l: true, r: g => teamCell(g.h, { rank: g.hr }) }, { h: "", v: g => g.hs, r: g => h("b", null, g.hs) },
-    { h: "", l: true, r: g => gameNote(g) }, { h: "", l: true, r: g => [h("a", { href: "#/game/" + season + "/" + g.id }, "box score"), streamsByGame.has(g.id) ? h("a", { href: "#/game/" + season + "/" + g.id, style: "margin-left:8px" }, "\u25B6 Watch") : null] },
+    { h: "Week", l: true, v: g => g.o, r: g => g.wl }, { h: "Away", l: true, r: g => teamCell(g.a, { rank: g.ar }) }, { h: "", v: g => g.as, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.as) },
+    { h: "Home", l: true, r: g => teamCell(g.h, { rank: g.hr }) }, { h: "", v: g => g.hs, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.hs) },
+    { h: "", l: true, r: g => g.up ? ["Upcoming", gameNote(g) ? " \u00b7 " + gameNote(g) : ""] : gameNote(g) }, { h: "", l: true, r: g => [h("a", { href: "#/game/" + season + "/" + g.id }, g.up ? "matchup" : "box score"), ...watchLinks(g.id)] },
   ], games, 0)) : h("p", { class: "muted" }, "No games match.")];
 }
 
 async function pageGame(s, gid) {
-  const sd = await getSeason(+s); const g = sd.games.find(x => x.id === +gid);
+  const sd = await getSeason(+s); const g = String(gid).startsWith("u") ? (sd.up || []).find(x => x.id === String(gid)) : sd.games.find(x => x.id === +gid);
   if (!g) return h("p", null, "Game not found.");
+  if (g.up) {
+    const o = [h("p", { class: "muted" }, g.wl + ", " + s + " \u00b7 Not played yet" + (gameNote(g) ? " \u00b7 " + gameNote(g) : "")),
+      h("div", { class: "panel score" }, h("div", null, teamCell(g.a)), h("div", { class: "big" }, "at"), h("div", null, teamCell(g.h)))];
+    const slu = streamsByGame.get(g.id) || []; if (slu.length) o.push(watchPanel(slu));
+    return o;
+  }
   const st = await getStats(+s);
   const out = [h("p", { class: "muted" }, g.wl + ", " + s + (gameNote(g) ? " \u00b7 " + gameNote(g) : ""))];
   out.push(h("div", { class: "panel score" }, h("div", null, teamCell(g.a, { rank: g.ar })), h("div", { class: "big" }, g.as + " \u2013 " + g.hs), h("div", null, teamCell(g.h, { rank: g.hr }))));
@@ -489,9 +518,7 @@ async function pageGame(s, gid) {
     out.push(p);
   }
   const sl = streamsByGame.get(g.id) || [];
-  if (sl.length) out.push(h("div", { class: "panel" }, h("h2", null, "\u25B6 Watch"), sl.map(x => h("div", { class: "gl rl" },
-    h("a", { href: x.u, target: "_blank", rel: "noopener noreferrer" }, "Watch on " + (SVC_NAME[x.svc] || "stream")),
-    x.by ? h("span", { class: "muted" }, x.by) : null, x.t && tm(x.t) ? teamCell(x.t, { short: true }) : null))));
+  if (sl.length) out.push(watchPanel(sl));
   const rel = relatedPanel("Related stories", (await getNews(+s)).items.filter(i => i.g === g.id), +s);
   if (rel) out.push(rel);
   return out;

@@ -2,13 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dynasty sites</title><link rel="stylesheet" href="assets/style.css"></head>
 <body class="landing"><header class="top"><div class="wrap"><a class="hero" href="./"><img src="banner.jpg" alt="Dynasty News Network" onerror="this.parentNode.textContent='Dynasty News Network'"></a></div></header>
-<main class="wrap"><h1>Pick a dynasty</h1><div id="list" class="cards"></div></main>
+<main class="wrap"><h1>Pick a dynasty</h1><div id="list" class="cards"></div><p id="stamp" class="stamp"></p></main>
 <script>
 (async () => {
   const list = document.getElementById("list");
   let dyns = [];
   try { dyns = await (await fetch("dynasties.json", {cache: "no-cache"})).json(); } catch (e) {}
-  let shown = 0;
+  let shown = 0, latest = 0;
+  const fmt = (t) => new Date(t).toLocaleString([], {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit"});
   for (const d of dyns) {
     try {
       const m = await (await fetch(d.slug + "/data/meta.json", {cache: "no-cache"})).json();
@@ -17,9 +18,16 @@
       pic.onerror = () => pic.remove();
       const t = document.createElement("strong"); t.textContent = d.name || m.name;
       const s = document.createElement("span"); s.textContent = "Season " + m.season + (m.week_label ? " \u00b7 " + m.week_label : "");
-      a.append(pic, t, s); list.append(a); shown++;
+      a.append(pic, t, s);
+      const t0 = m.updated ? Date.parse(m.updated) : NaN;
+      if (!isNaN(t0)) {
+        const u = document.createElement("span"); u.className = "upd"; u.textContent = "Updated " + fmt(t0);
+        a.append(u); latest = Math.max(latest, t0);
+      }
+      list.append(a); shown++;
     } catch (e) {}
   }
   if (!shown) list.textContent = "Nothing published yet.";
+  else if (latest) document.getElementById("stamp").textContent = "Site last updated " + fmt(latest);
 })();
 </script></body></html>
