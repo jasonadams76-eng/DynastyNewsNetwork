@@ -29,6 +29,7 @@ function getJSON(path, optional) {
 }
 const getSeason = s => getJSON("seasons/" + s + ".json", true).then(d => d || { season: s, games: [], standings: {}, coaches: {}, conf: {} });
 const getStats = s => getJSON("stats/" + s + ".json", true).then(d => d || { entries: [], box: {} });
+const getNews = s => getJSON("news/" + s + ".json", true).then(d => d || { season: s, items: [] });
 const getRoster = s => getJSON("rosters/" + s + ".json", true).then(d => d || []);
 const fmt = v => v == null || Number.isNaN(v) ? "\u2013" : (typeof v === "string" ? v : (Number.isInteger(v) ? String(v) : v.toFixed(1)));
 const rec = (w, l) => w + "-" + l;
@@ -45,7 +46,7 @@ function sideOf(g, tid) {
   const home = g.h === tid;
   return { home, opp: home ? g.a : g.h, mine: home ? g.hs : g.as, theirs: home ? g.as : g.hs, oppRank: home ? g.ar : g.hr, myRank: home ? g.hr : g.ar };
 }
-function gameNote(g) { return g.bowl || (g.po ? "CFP" : "") || (g.ot ? "OT" : ""); }
+function gameNote(g) { const n = g.bowl || (g.po ? "CFP" : "") || (g.ot ? "OT" : ""); return gotwIds.has(g.id) ? "\u2B50 Game of the Week" + (n ? " \u00b7 " + n : "") : n; }
 function pillLink(label, href, on) { return h("a", { href, class: on ? "on" : "" }, label); }
 function yearsOptions() { return meta.seasons.length ? meta.seasons : [meta.season]; }
 
@@ -101,11 +102,253 @@ function select(opts, value, onchange) {
   return el;
 }
 
+// ---------- news ----------
+const KIND_LABEL = { recap: "Game Recap", prediction: "Prediction", preview: "Preview", wrap_up: "Wrap-Up", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", featured: "DNN Featured" };
+const KIND_PILL = { recap: "Recaps", prediction: "Predictions", preview: "Previews", wrap_up: "Wrap-Ups", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", featured: "DNN Featured" };
+function inlineMd(text) {
+  const out = []; const re = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w])|`[^`\n]+`)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const s = m[0];
+    if (s.startsWith("**") || s.startsWith("__")) out.push(h("strong", null, inlineMd(s.slice(2, -2))));
+    else if (s[0] === "`") out.push(h("code", null, s.slice(1, -1)));
+    else out.push(h("em", null, inlineMd(s.slice(1, -1))));
+    last = m.index + s.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+function renderMd(body) {
+  const out = []; let para = [], list = null, listKind = "", quote = null;
+  const endPara = () => { if (para.length) { const p = h("p"); para.forEach((ln, i) => { if (i) p.append(h("br")); add(p, [inlineMd(ln)]); }); out.push(p); para = []; } };
+  const endAll = () => { endPara(); list = null; listKind = ""; quote = null; };
+  for (const raw of body.split("\n")) {
+    const line = raw.replace(/\s+$/, ""); let m;
+    if (!line.trim()) { endAll(); continue; }
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { endAll(); out.push(h("hr")); continue; }
+    if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) { endAll(); out.push(h(m[1].length === 1 ? "h3" : "h4", null, inlineMd(m[2]))); continue; }
+    if ((m = /^\s*[-*\u2022]\s+(.*)$/.exec(line))) { endPara(); quote = null; if (listKind !== "ul") { list = h("ul"); listKind = "ul"; out.push(list); } list.append(h("li", null, inlineMd(m[1]))); continue; }
+    if ((m = /^\s*(\d+)[.)]\s+(.*)$/.exec(line))) { endPara(); quote = null; if (listKind !== "ol") { list = h("ol", { start: m[1] }); listKind = "ol"; out.push(list); } list.append(h("li", null, inlineMd(m[2]))); continue; }
+    if ((m = /^>\s?(.*)$/.exec(line))) { endPara(); list = null; listKind = ""; if (!quote) { quote = h("blockquote"); out.push(quote); } quote.append(h("p", null, inlineMd(m[1]))); continue; }
+    list = null; listKind = ""; quote = null; para.push(line);
+  }
+  endAll();
+  return h("div", { class: "body" }, out);
+}
+function excerpt(body) {
+  const t = body.replace(/[#*_>`]/g, "").replace(/\s+/g, " ").trim();
+  return t.length > 190 ? t.slice(0, 190).replace(/\s+\S*$/, "") + "\u2026" : t;
+}
+function storyDate(it) { if (!it.at) return ""; const d = new Date(it.at); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); }
+function storyRow(it, s) {
+  const teamsEl = it.tm.length ? h("span", { class: "tl" }, it.tm.filter(id => tm(id)).slice(0, 2).map(id => teamCell(id, { short: true }))) : null;
+  return h("div", { class: "story" },
+    h("div", { class: "meta" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), it.wl ? h("span", null, it.wl + ", " + s) : h("span", null, String(s)), teamsEl),
+    h("h3", null, h("a", { href: "#/news/" + s + "/" + it.id }, it.t)),
+    h("p", { class: "ex" }, excerpt(it.b)));
+}
+async function pageNews(params) {
+  const nd = await getNews(season); const items = nd.items;
+  const kind = params.get("type") || "all", tid = params.get("team") || "all", wk = params.get("week") || "all";
+  const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/news?" + p; };
+  const kinds = Object.keys(KIND_PILL).filter(k => items.some(i => i.k === k));
+  const weeks = new Map(); for (const i of items) if (i.wk && !weeks.has(i.wk)) weeks.set(i.wk, { wk: i.wk, wl: i.wl, o: i.o });
+  const wlist = [...weeks.values()].sort((a, b) => a.o - b.o);
+  const tlist = [...teams.values()].filter(t => t.human && items.some(i => i.tm.includes(t.id))).sort((a, b) => a.school.localeCompare(b.school));
+  const head = [h("h1", null, season + " news")];
+  if (!items.length) return [...head, h("p", { class: "muted" }, "No stories have been saved for " + season + " yet.")];
+  head.push(h("div", { class: "pills" }, pillLink("All", "#/news?" + new URLSearchParams({ type: "all", team: tid, week: wk }), kind === "all"),
+    kinds.map(k => pillLink(KIND_PILL[k], "#/news?" + new URLSearchParams({ type: k, team: tid, week: wk }), kind === k))));
+  head.push(h("div", { class: "filters" }, select([["all", "All weeks"], ...wlist.map(w => [w.wk, w.wl])], wk, v => upd("week", v)),
+    select([["all", "All teams"], ...tlist.map(t => [t.id, t.school])], tid, v => upd("team", v))));
+  const rows = items.filter(i => (kind === "all" || i.k === kind) && (wk === "all" || i.wk === wk) && (tid === "all" || i.tm.includes(+tid)));
+  const box = h("div", { class: "panel" });
+  let shown = 0;
+  const more = h("button", { class: "more", onclick: () => draw() }, "Show more");
+  function draw() {
+    for (const it of rows.slice(shown, shown + 25)) box.append(storyRow(it, season));
+    shown = Math.min(rows.length, shown + 25);
+    more.hidden = shown >= rows.length;
+  }
+  if (!rows.length) return [...head, h("p", { class: "muted" }, "No stories match.")];
+  draw();
+  return [...head, box, more];
+}
+async function pageArticle(s, id) {
+  const nd = await getNews(+s); const it = nd.items.find(x => x.id === id);
+  if (!it) return h("p", null, "Story not found.");
+  const out = [h("div", { class: "article" },
+    h("div", { class: "meta muted" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), [it.wl ? it.wl + ", " + s : String(s), storyDate(it)].filter(Boolean).join(" \u00b7 ")),
+    h("h1", null, it.t),
+    it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
+    it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
+    renderMd(it.b),
+    it.g ? h("p", null, h("a", { href: "#/game/" + s + "/" + it.g }, "View the box score \u2192")) : null,
+    h("p", null, h("a", { href: "#/news" }, "\u2190 All stories")))];
+  return out;
+}
+function relatedPanel(title, list, s) {
+  return list.length ? h("div", { class: "panel" }, h("h2", null, title), list.map(it => storyRow(it, s))) : null;
+}
+
+// ---------- records + rivalries ----------
+const getRecords = () => getJSON("records.json", true).then(d => d || { league: [], teams: {} });
+const getRivals = () => getJSON("rivalries.json", true).then(d => d || { items: [] });
+function holderCell(r) {
+  const t = tm(r.tid);
+  return [r.who ? h("div", null, r.who) : null, t ? teamCell(r.tid, { short: true }) : r.team];
+}
+function recordTable(rows) {
+  return h("div", { class: "panel" }, dataTable([
+    { h: "Record", l: true, r: r => r.label },
+    { h: "Mark", v: r => parseFloat(r.v), r: r => h("span", { class: "rec-v" }, r.v + " ", h("span", { class: "muted", style: "font-weight:400;font-size:12px" }, r.unit)) },
+    { h: "Held by", l: true, r: r => holderCell(r) },
+    { h: "Against", l: true, r: r => r.opp || "" },
+    { h: "Set", l: true, r: r => r.g ? h("a", { href: "#/game/" + r.s + "/" + r.g }, r.wl) : r.wl },
+  ], rows));
+}
+function compactRecords(rows) {
+  return dataTable([
+    { h: "Record", l: true, r: r => r.label },
+    { h: "Mark", v: r => parseFloat(r.v), r: r => h("span", { class: "rec-v" }, r.v) },
+    { h: "By", l: true, r: r => r.who || "" },
+    { h: "Set", l: true, r: r => r.g ? h("a", { href: "#/game/" + r.s + "/" + r.g }, r.s) : String(r.s || "") },
+  ], rows);
+}
+async function pageRecords(params) {
+  const rc = await getRecords(); const tid = params.get("team") || "league";
+  const hs = [...teams.values()].filter(t => t.human && (rc.teams[String(t.id)] || []).length).sort((a, b) => a.school.localeCompare(b.school));
+  const out = [h("h1", null, "Record Book"),
+    h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = "#/records?team=" + v; }))];
+  const rows = tid === "league" ? rc.league : (rc.teams[tid] || []);
+  if (!rows.length) { out.push(h("p", { class: "muted" }, "No records have been set yet.")); return out; }
+  out.push(h("p", { class: "muted" }, tid === "league" ? "Single-game and streak records for human-controlled teams." : "Single-game records set by this school."), recordTable(rows));
+  return out;
+}
+function seriesLine(r) {
+  const A = tm(r.a), B = tm(r.b); if (!A || !B) return "";
+  const lead = r.aw > r.bw ? A : (r.bw > r.aw ? B : null);
+  const rec = r.aw === r.bw ? "Series tied " + r.aw + "-" + r.bw : lead.short + " leads " + Math.max(r.aw, r.bw) + "-" + Math.min(r.aw, r.bw);
+  return rec + (r.ties ? "-" + r.ties : "") + " \u00b7 " + r.n + (r.n === 1 ? " meeting" : " meetings");
+}
+function rivalryCard(r, open) {
+  const A = tm(r.a), B = tm(r.b); if (!A || !B) return null;
+  const extra = [];
+  if (r.streak && tm(r.streak.t)) extra.push(tm(r.streak.t).short + " on a " + r.streak.n + "-game win streak");
+  if (r.post) extra.push(r.post + " postseason");
+  if (r.close) extra.push(r.close + " decided by 8 or fewer");
+  const ml = r.meetings.slice().reverse();
+  const trophy = r.trophy ? h("div", { class: "sr" }, "\uD83C\uDFC6 " + r.trophy.name + (r.trophy.holder && tm(r.trophy.holder) ? " \u00b7 held by " : ""), r.trophy.holder && tm(r.trophy.holder) ? teamCell(r.trophy.holder, { short: true }) : null) : null;
+  const sum = h("summary", { class: "rh" }, h("div", { class: "rt" },
+    r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null,
+    teamCell(r.a), h("span", { class: "vs" }, "vs"), teamCell(r.b)),
+    h("div", { class: "sr" }, seriesLine(r) + (extra.length ? " \u00b7 " + extra.join(" \u00b7 ") : "")), trophy);
+  const tbl = h("div", { class: "mt" }, dataTable([
+    { h: "Season", l: true, r: m => m.s }, { h: "Week", l: true, r: m => m.wl },
+    { h: "Result", l: true, r: m => { const w = m.w === r.a ? A : (m.w === r.b ? B : null); return m.g ? h("a", { href: "#/game/" + m.s + "/" + m.g }, (w ? w.short + " " : "Tie ") + Math.max(m.as, m.bs) + "-" + Math.min(m.as, m.bs)) : (w ? w.short + " " : "Tie ") + Math.max(m.as, m.bs) + "-" + Math.min(m.as, m.bs); } },
+    { h: "", l: true, r: m => m.post ? "Postseason" : "" },
+  ], ml));
+  return h("details", Object.assign({ class: "panel riv" }, open ? { open: true } : {}), sum, tbl);
+}
+async function pageRivalries() {
+  const rv = await getRivals(); const items = rv.items;
+  const out = [h("h1", null, "Rivalries"), h("p", { class: "muted" }, "Series between human-controlled teams. Tap a series for every meeting.")];
+  if (!items.length) { out.push(h("p", { class: "muted" }, "No series on record yet.")); return out; }
+  const hot = items.filter(i => i.label), rest = items.filter(i => !i.label);
+  if (hot.length) out.push(h("h2", null, "Rivalries"), ...hot.map(r => rivalryCard(r)));
+  if (rest.length) out.push(h("h2", null, "Other series"), ...rest.map(r => rivalryCard(r)));
+  return out;
+}
+
+// ---------- recruiting, coaches, Game of the Week ----------
+let gotwIds = new Set();
+const streamsByGame = new Map();
+const SVC_NAME = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
+const getRecruit = s => getJSON("recruiting/" + s + ".json", true);
+const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
+const getHistory = () => getJSON("history.json", true).then(d => d || {});
+const getGotw = () => getJSON("gotw.json", true).then(d => d || { items: [] });
+const starsText = n => (n ? "\u2605".repeat(n) : "\u2013");
+const TYPE_NAME = { overall: "Overall", hs: "High School", tr: "Transfer" };
+const KIND_NAME = { HS: "High school", TR: "Transfer", JC: "JUCO" };
+const feet = n => (n ? Math.floor(n / 12) + "'" + (n % 12) + '"' : "\u2013");
+const winPct = c => { const g = c.w + c.l + c.t; return g ? c.w / g : 0; };
+const recStr = (w, l, t) => w + "-" + l + (t ? "-" + t : "");
+function schoolCell(id, name) { return id != null && tm(id) ? teamCell(id) : (name || "?"); }
+
+async function pageRecruiting(params) {
+  const rd = await getRecruit(season);
+  const type = params.get("type") || "overall", tid = params.get("team") || "";
+  const out = [h("h1", null, season + " recruiting")];
+  if (!rd) return [...out, h("p", { class: "muted" }, "No Signing Day classes have been recorded for " + season + " yet.")];
+  const list = rd.rankings[type] || [];
+  out.push(h("div", { class: "pills" }, Object.entries(TYPE_NAME).map(([k, l]) => pillLink(l, "#/recruiting?" + new URLSearchParams({ type: k, team: tid }), k === type))));
+  out.push(h("div", { class: "panel" }, h("h2", null, "DNN Recruiting Rankings: " + TYPE_NAME[type]), dataTable([
+    { h: "#", v: r => r.rank, r: r => h("b", null, r.rank) },
+    { h: "Team", l: true, v: r => (tm(r.t) ? tm(r.t).school : ""), r: r => teamCell(r.t) },
+    { h: "Points", v: r => r.pts }, { h: "Signees", v: r => r.n }, { h: "Avg", v: r => r.avg },
+    { h: "Best NAT", v: r => r.best, r: r => (r.best ? "#" + r.best : "\u2013") },
+    { h: "", l: true, r: r => (rd.classes[String(r.t)] ? h("a", { href: "#/recruiting?" + new URLSearchParams({ type, team: r.t }) }, "View class") : "") },
+  ], list, 0)));
+  out.push(h("p", { class: "muted" }, "Rankings compare this dynasty's teams only. NAT is a player's national rank in the game; high school/JUCO recruits and transfers are ranked in separate pools."));
+  const cl = tid && rd.classes[tid];
+  if (cl) {
+    const sb = [5, 4, 3, 2, 1].filter(k => cl.stars[String(k)]).map(k => cl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ");
+    out.push(h("div", { class: "panel" }, h("h2", null, teamCell(+tid), " \u2013 class of " + season),
+      h("p", { class: "muted" }, [cl.total + " signees", sb, cl.hs + " HS, " + cl.jc + " JUCO, " + cl.tr + " transfers"].filter(Boolean).join(" \u00b7 ")),
+      dataTable([
+        { h: "Name", l: true, v: s => s.n, r: s => s.n },
+        { h: "Pos", l: true, v: s => s.pos }, { h: "Stars", v: s => s.st || 0, r: s => h("span", { class: "stars" }, starsText(s.st)) },
+        { h: "NAT", v: s => s.nr, r: s => (s.nr ? "#" + s.nr : "\u2013") }, { h: "Pos", v: s => s.pr, r: s => (s.pr ? "#" + s.pr : "\u2013") },
+        { h: "State", v: s => s.sr, r: s => (s.sr ? "#" + s.sr : "\u2013") },
+        { h: "Type", l: true, v: s => s.k, r: s => (KIND_NAME[s.k] || s.k) + (s.k === "TR" && s.lab ? " (" + s.lab + ")" : "") },
+        { h: "Ht", v: s => s.h, r: s => feet(s.h) }, { h: "Wt", v: s => s.w }, { h: "Home", l: true, v: s => s.hs },
+      ], cl.signees, 3)));
+  }
+  return out;
+}
+
+async function pageCoaches() {
+  const cd = await getCoaches();
+  if (!cd.items.length) return [h("h1", null, "Coaches"), h("p", { class: "muted" }, "No coaching records yet.")];
+  const teamsOf = c => { const seen = new Map(); for (const s of c.seasons) if (!seen.has(s.sc)) seen.set(s.sc, s); return [...seen.values()]; };
+  return [h("h1", null, "Coaches"), h("div", { class: "panel" }, dataTable([
+    { h: "Coach", l: true, v: c => c.n, r: c => [h("a", { href: "#/coach/" + encodeURIComponent(c.n) }, c.n), c.cur.length ? " " : "", c.cur.length ? h("span", { class: "badge" }, "active") : null] },
+    { h: "Teams", l: true, r: c => teamsOf(c).map(s => h("span", { class: "tl", style: "margin-right:10px" }, schoolCell(s.t, s.sc))) },
+    { h: "W-L", v: c => c.w, r: c => recStr(c.w, c.l, c.t) }, { h: "Pct", v: c => winPct(c), r: c => winPct(c).toFixed(3).replace(/^0/, "") },
+    { h: "Conf titles", v: c => c.conf.length }, { h: "Natl titles", v: c => c.nat.length },
+  ], cd.items, 2, true))];
+}
+async function pageCoach(name) {
+  const cd = await getCoaches(); const c = cd.items.find(x => x.n === name);
+  if (!c) return h("p", null, "Coach not found.");
+  const out = [h("h1", null, c.n), h("div", { class: "muted" }, recStr(c.w, c.l, c.t) + " (" + winPct(c).toFixed(3).replace(/^0/, "") + ")" + (c.cur.length ? " \u00b7 Currently coaching " : ""), c.cur.map(id => teamCell(id)))];
+  const rows = [["Career record", recStr(c.w, c.l, c.t)],
+    ["Conference titles", c.conf.length ? c.conf.map(x => x.s + " " + x.sc).join(", ") : "None"],
+    ["National titles", c.nat.length ? c.nat.map(x => x.s + " " + x.sc).join(", ") : "None"],
+    ["Bowl record", c.bowl[0] + "-" + c.bowl[1]], ["CFP record", c.cfp[0] + "-" + c.cfp[1]],
+    ["Best season", c.best ? c.best.s + " " + c.best.sc + " (" + c.best.w + "-" + c.best.l + ")" : "\u2013"],
+    ["Worst season", c.worst ? c.worst.s + " " + c.worst.sc + " (" + c.worst.w + "-" + c.worst.l + ")" : "\u2013"]];
+  const left = h("div"), right = h("div");
+  left.append(h("div", { class: "panel" }, h("h2", null, "Career"), h("dl", { class: "kv" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]))));
+  left.append(h("div", { class: "panel" }, h("h2", null, "Season by season"), dataTable([
+    { h: "Season", l: true, v: s => s.s, r: s => s.s }, { h: "Team", l: true, r: s => schoolCell(s.t, s.sc) }, { h: "Record", v: s => s.w, r: s => s.w + "-" + s.l },
+  ], c.seasons, 0, true)));
+  if (c.vs.length) right.append(h("div", { class: "panel" }, h("h2", null, "Against other coaches"), dataTable([
+    { h: "Coach", l: true, v: x => x.c, r: x => h("a", { href: "#/coach/" + encodeURIComponent(x.c) }, x.c) }, { h: "W", v: x => x.w }, { h: "L", v: x => x.l },
+  ], c.vs, 1, true)));
+  out.push(h("div", { class: "cols" }, left, right));
+  return out;
+}
+
 // ---------- pages ----------
 async function pageHome() {
   const sd = await getSeason(season);
   const out = [h("h1", null, meta.name), h("p", { class: "muted" }, "Season " + season + (season === meta.season && meta.week_label ? " \u00b7 " + meta.week_label : ""))];
   const left = h("div"), right = h("div");
+  const nws = (await getNews(season)).items.slice(0, 4);
+  if (nws.length) left.append(h("div", { class: "panel" }, h("h2", null, "Latest news"), nws.map(it => storyRow(it, season)), h("p", null, h("a", { href: "#/news" }, "All stories \u2192"))));
   const stand = Object.entries(sd.standings);
   if (!stand.length) left.append(h("div", { class: "panel" }, "No games have been played in " + season + " yet."));
   for (const [conf, rows] of stand) {
@@ -114,6 +357,12 @@ async function pageHome() {
       { h: "Conf", r: r => rec(r.cw, r.cl) }, { h: "Overall", r: r => rec(r.w, r.l) },
       { h: "PF", v: r => r.pf }, { h: "PA", v: r => r.pa }, { h: "Streak", r: r => r.streak },
     ], rows)));
+  }
+  const gt = (await getGotw()).items.filter(x => x.s === season && tm(x.h) && tm(x.a)).sort((a, b) => a.o - b.o).pop();
+  if (gt) {
+    const gg = gt.g ? sd.games.find(x => x.id === gt.g) : null;
+    right.append(h("div", { class: "panel" }, h("h2", null, "\u2B50 Game of the Week"), h("p", { class: "muted" }, gt.wl + ", " + season),
+      gg ? gameLine(gg) : h("div", { class: "gl" }, teamCell(gt.a, { short: true }), h("span", { class: "muted" }, "at"), teamCell(gt.h, { short: true }), h("span", { class: "muted" }, "upcoming"))));
   }
   const rk = rankings.seasons[String(season)];
   if (rk) {
@@ -133,7 +382,7 @@ async function pageHome() {
 }
 function gameLine(g) {
   return h("div", { class: "gl" }, teamCell(g.a, { short: true, rank: g.ar }), h("b", null, g.as), h("span", { class: "muted" }, "at"),
-    teamCell(g.h, { short: true, rank: g.hr }), h("b", null, g.hs), h("a", { href: "#/game/" + season + "/" + g.id }, "box score"));
+    teamCell(g.h, { short: true, rank: g.hr }), h("b", null, g.hs), streamsByGame.has(g.id) ? h("span", { class: "muted" }, "\u25B6") : null, h("a", { href: "#/game/" + season + "/" + g.id }, "box score"));
 }
 
 async function pageTeams() {
@@ -182,11 +431,22 @@ async function pageTeam(id) {
     for (const rows of Object.values(d.standings)) for (const q of rows) if (q.team_id === id) x = q;
     if (x) hist.push({ y, x, c: d.coaches[id] || "", conf: d.conf[id] || "" });
   }
+  const hlines = ((await getHistory())[String(id)] || []);
   const history = h("div", { class: "panel" }, h("h2", null, "Season by season"), hist.length ? dataTable([
     { h: "Season", l: true, v: q => q.y, r: q => h("a", { href: "#/team/" + id, onclick: e => { e.preventDefault(); setSeason(q.y); route(); } }, q.y) },
-    { h: "Record", r: q => rec(q.x.w, q.x.l) }, { h: "Conf", r: q => rec(q.x.cw, q.x.cl) }, { h: "Conference", l: true, r: q => q.conf }, { h: "Coach", l: true, r: q => q.c },
+    { h: "Record", r: q => rec(q.x.w, q.x.l) }, { h: "Conf", r: q => rec(q.x.cw, q.x.cl) }, { h: "Conference", l: true, r: q => q.conf }, { h: "Coach", l: true, r: q => (q.c ? h("a", { href: "#/coach/" + encodeURIComponent(q.c) }, q.c) : "") },
+    { h: "Postseason", l: true, r: q => { const z = hlines.find(x => x.s === q.y); return z ? (z.ps || z.cf || "") : ""; } },
   ], hist, 0, true) : h("p", { class: "muted" }, "No games on record."));
-  return [head, h("div", { class: "cols" }, h("div", null, sched, leaders.children.length > 1 ? leaders : null), h("div", null, roster, history))];
+  const [recAll, rivAll] = await Promise.all([getRecords(), getRivals()]);
+  const rcd = await getRecruit(season); const rcl = rcd && rcd.classes[String(id)];
+  const rcrow = rcl && rcd.rankings.overall.find(x => x.t === id);
+  const trecr = rcl ? h("div", { class: "panel" }, h("h2", null, season + " recruiting class"), h("p", null, (rcrow ? "#" + rcrow.rank + " of " + rcd.rankings.overall.length + " in the DNN Recruiting Rankings \u00b7 " : "") + rcl.total + " signees"), h("p", { class: "muted" }, [5, 4, 3, 2, 1].filter(k => rcl.stars[String(k)]).map(k => rcl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ")), h("p", null, h("a", { href: "#/recruiting?team=" + id }, "Full class \u2192"))) : null;
+  const trec = (recAll.teams[String(id)] || []);
+  const trecs = trec.length ? h("div", { class: "panel" }, h("h2", null, "School records"), compactRecords(trec), h("p", null, h("a", { href: "#/records?team=" + id }, "Full record book \u2192"))) : null;
+  const trivs = rivAll.items.filter(r => (r.a === id || r.b === id) && tm(r.a) && tm(r.b));
+  const trivP = trivs.length ? h("div", { class: "panel" }, h("h2", null, "Rivalries"), trivs.map(r => { const o = r.a === id ? r.b : r.a; const mine = r.a === id ? r.aw : r.bw, theirs = r.a === id ? r.bw : r.aw; return h("div", { class: "gl rl" }, teamCell(o, { short: true }), h("b", null, mine + "-" + theirs + (r.ties ? "-" + r.ties : "")), r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null, r.trophy ? h("span", { class: "muted" }, "\uD83C\uDFC6 " + r.trophy.name) : null); }), h("p", null, h("a", { href: "#/rivalries" }, "All rivalries \u2192"))) : null;
+  const tnews = relatedPanel("Team news", (await getNews(season)).items.filter(i => i.tm.includes(id)).slice(0, 5), season);
+  return [head, h("div", { class: "cols" }, h("div", null, sched, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history))];
 }
 
 async function pageSchedule(params) {
@@ -201,7 +461,7 @@ async function pageSchedule(params) {
   return [h("h1", null, season + " schedule"), filters, games.length ? h("div", { class: "panel" }, dataTable([
     { h: "Week", l: true, v: g => g.o, r: g => g.wl }, { h: "Away", l: true, r: g => teamCell(g.a, { rank: g.ar }) }, { h: "", v: g => g.as, r: g => h("b", null, g.as) },
     { h: "Home", l: true, r: g => teamCell(g.h, { rank: g.hr }) }, { h: "", v: g => g.hs, r: g => h("b", null, g.hs) },
-    { h: "", l: true, r: g => gameNote(g) }, { h: "", l: true, r: g => h("a", { href: "#/game/" + season + "/" + g.id }, "box score") },
+    { h: "", l: true, r: g => gameNote(g) }, { h: "", l: true, r: g => [h("a", { href: "#/game/" + season + "/" + g.id }, "box score"), streamsByGame.has(g.id) ? h("a", { href: "#/game/" + season + "/" + g.id, style: "margin-left:8px" }, "\u25B6 Watch") : null] },
   ], games, 0)) : h("p", { class: "muted" }, "No games match.")];
 }
 
@@ -228,6 +488,12 @@ async function pageGame(s, gid) {
     }
     out.push(p);
   }
+  const sl = streamsByGame.get(g.id) || [];
+  if (sl.length) out.push(h("div", { class: "panel" }, h("h2", null, "\u25B6 Watch"), sl.map(x => h("div", { class: "gl rl" },
+    h("a", { href: x.u, target: "_blank", rel: "noopener noreferrer" }, "Watch on " + (SVC_NAME[x.svc] || "stream")),
+    x.by ? h("span", { class: "muted" }, x.by) : null, x.t && tm(x.t) ? teamCell(x.t, { short: true }) : null))));
+  const rel = relatedPanel("Related stories", (await getNews(+s)).items.filter(i => i.g === g.id), +s);
+  if (rel) out.push(rel);
   return out;
 }
 
@@ -311,10 +577,16 @@ async function route() {
   const [path, query] = (location.hash.slice(1) || "/").split("?"); const parts = path.split("/").filter(Boolean);
   const params = new URLSearchParams(query || "");
   const page = parts[0] || "home";
-  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" ? "stats" : page));
+  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" ? "stats" : page === "coach" ? "coaches" : page));
   try {
     let out;
     if (page === "home") out = await pageHome();
+    else if (page === "news") out = parts[1] ? await pageArticle(parts[1], parts[2]) : await pageNews(params);
+    else if (page === "recruiting") out = await pageRecruiting(params);
+    else if (page === "coaches") out = await pageCoaches();
+    else if (page === "coach") out = await pageCoach(decodeURIComponent(parts[1] || ""));
+    else if (page === "records") out = await pageRecords(params);
+    else if (page === "rivalries") out = await pageRivalries();
     else if (page === "teams") out = await pageTeams();
     else if (page === "team") out = await pageTeam(+parts[1]);
     else if (page === "schedule") out = await pageSchedule(params);
@@ -346,6 +618,8 @@ async function init() {
     const [tl, rk] = await Promise.all([getJSON("teams.json"), getJSON("rankings.json", true)]);
     for (const t of tl) teams.set(t.id, t);
     rankings = rk || { label: "Power Rankings", seasons: {}, weeks: {} };
+    for (const x of (await getGotw()).items) if (x.g) gotwIds.add(x.g);
+    for (const x of ((await getJSON("streams.json", true)) || { items: [] }).items) { if (!/^https:\/\//.test(x.u)) continue; if (!streamsByGame.has(x.g)) streamsByGame.set(x.g, []); streamsByGame.get(x.g).push(x); }
     const years = yearsOptions(); let saved = null; try { saved = +localStorage.getItem("season-" + SLUG); } catch (e) {}
     season = years.includes(saved) ? saved : (years.includes(meta.season) ? meta.season : years[0]);
     const sel = document.getElementById("season");
