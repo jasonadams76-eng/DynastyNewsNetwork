@@ -13,9 +13,11 @@
     try {
       const m = await (await fetch(d.slug + "/data/meta.json", {cache: "no-cache"})).json();
       const a = document.createElement("a"); a.className = "card"; a.href = d.slug + "/";
-      const t = document.createElement("strong"); t.textContent = m.name || d.name;
+      const pic = document.createElement("img"); pic.src = d.slug + "/card.jpg"; pic.alt = d.name; pic.loading = "lazy";
+      pic.onerror = () => pic.remove();
+      const t = document.createElement("strong"); t.textContent = d.name || m.name;
       const s = document.createElement("span"); s.textContent = "Season " + m.season + (m.week_label ? " \u00b7 " + m.week_label : "");
-      a.append(t, s); list.append(a); shown++;
+      a.append(pic, t, s); list.append(a); shown++;
     } catch (e) {}
   }
   if (!shown) list.textContent = "Nothing published yet.";
