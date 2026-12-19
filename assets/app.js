@@ -244,7 +244,7 @@ function rivalryCard(r, open) {
   if (r.post) extra.push(r.post + " postseason");
   if (r.close) extra.push(r.close + " decided by 8 or fewer");
   const ml = r.meetings.slice().reverse();
-  const trophy = r.trophy ? h("div", { class: "sr" }, "\uD83C\uDFC6 " + r.trophy.name + (r.trophy.holder && tm(r.trophy.holder) ? " \u00b7 held by " : ""), r.trophy.holder && tm(r.trophy.holder) ? teamCell(r.trophy.holder, { short: true }) : null) : null;
+  const trophy = r.trophy ? h("div", { class: "sr trow" }, r.trophy.img ? h("img", { class: "timg", src: r.trophy.img, alt: r.trophy.name, loading: "lazy" }) : null, h("div", null, "\uD83C\uDFC6 " + r.trophy.name + (r.trophy.holder && tm(r.trophy.holder) ? " \u00b7 held by " : ""), r.trophy.holder && tm(r.trophy.holder) ? teamCell(r.trophy.holder, { short: true }) : null)) : null;
   const sum = h("summary", { class: "rh" }, h("div", { class: "rt" },
     r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null,
     teamCell(r.a), h("span", { class: "vs" }, "vs"), teamCell(r.b)),
