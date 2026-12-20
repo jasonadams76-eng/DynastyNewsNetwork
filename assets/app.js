@@ -628,7 +628,13 @@ async function pageTeam(id) {
   const trivP = trivs.length ? h("div", { class: "panel" }, h("h2", null, "Rivalries"), trivs.map(r => { const o = r.a === id ? r.b : r.a; const mine = r.a === id ? r.aw : r.bw, theirs = r.a === id ? r.bw : r.aw; return h("div", { class: "gl rl" }, teamCell(o, { short: true }), h("b", null, mine + "-" + theirs + (r.ties ? "-" + r.ties : "")), r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null, r.trophy ? h("span", { class: "muted" }, "\uD83C\uDFC6 " + r.trophy.name) : null); }), h("p", null, h("a", { href: "#/rivalries" }, "All rivalries \u2192"))) : null;
   const tnews = relatedPanel("Team news", (await getNews(season)).items.filter(i => i.tm.includes(id)).slice(0, 5), season);
   for (const [p, o] of [[roster, 1], [leaders, 2], [sched, 3], [trecs, 4], [history, 5]]) if (p) p.dataset.ord = o;
-  const cols = h("div", { class: "cols" }, h("div", null, sched, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
+  const taAll = await taCombine([season]); const taMine = taAll.get(id);
+  const taPanel = taMine ? h("div", { class: "panel" }, h("h2", null, season + " team averages"), dataTable([
+    { h: "Per game (" + taMine.gp + " game" + (taMine.gp === 1 ? "" : "s") + ")", l: true, r: x => x.label },
+    { h: "Avg", r: x => fmt(x.v) }, { h: "Rank", r: x => (x.rk ? "#" + x.rk[0] + " of " + x.rk[1] : "\u2013") }],
+    TA_KEYS.map(([k, label]) => ({ label: label.replace("Opp ", "Allowed: "), v: taMine.v[k], rk: taRank(taAll, id, k) }))),
+    h("p", { class: "muted" }, "Ranks are among the dynasty's human teams; for the Allowed lines lower is better. Yard averages use only the games with a saved box score.")) : null;
+  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
   const wide = h("div", { class: "wide" });
   setTimeout(() => fitPanels(cols, wide), 0);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels(cols, wide));
@@ -694,8 +700,48 @@ async function pageGame(s, gid) {
   return out;
 }
 
+// ---------- team averages (per game) ----------
+const TA_KEYS = [["ppg", "Pts/G"], ["ypg", "Yds/G"], ["pass_ypg", "Pass Yds/G"], ["rush_ypg", "Rush Yds/G"],
+  ["opp_ppg", "Opp Pts/G"], ["opp_ypg", "Opp Yds/G"], ["opp_pass_ypg", "Opp Pass Yds/G"], ["opp_rush_ypg", "Opp Rush Yds/G"]];
+const TA_LOW = new Set(["opp_ppg", "opp_ypg", "opp_pass_ypg", "opp_rush_ypg"]);
+// {team id: {gp, v: {key: average|null}}} for the given seasons; several seasons are weighted by the games each average used
+async function taCombine(years) {
+  const acc = new Map();
+  for (const y of years) {
+    const sd = await getSeason(y);
+    for (const [tid, e] of Object.entries(sd.ta || {})) {
+      const a = acc.get(+tid) || { gp: 0, sum: {}, n: {} }; acc.set(+tid, a); a.gp += e.gp;
+      for (const [k] of TA_KEYS) if (e.v[k] != null && e.n[k]) { a.sum[k] = (a.sum[k] || 0) + e.v[k] * e.n[k]; a.n[k] = (a.n[k] || 0) + e.n[k]; }
+    }
+  }
+  const out = new Map();
+  for (const [tid, a] of acc) { const v = {}; for (const [k] of TA_KEYS) v[k] = a.n[k] ? a.sum[k] / a.n[k] : null; out.set(tid, { gp: a.gp, v, n: a.n }); }
+  return out;
+}
+function taRank(all, tid, k) {
+  const have = [...all.entries()].filter(([, e]) => e.v[k] != null); if (!have.length || !all.get(tid) || all.get(tid).v[k] == null) return null;
+  const mine = all.get(tid).v[k];
+  const better = have.filter(([, e]) => (TA_LOW.has(k) ? e.v[k] < mine : e.v[k] > mine)).length;
+  return [better + 1, have.length];
+}
+async function pageTeamAverages(params) {
+  const scope = params.get("scope") || "season";
+  const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/stats?" + p; };
+  const all = await taCombine(scope === "career" ? yearsOptions() : [season]);
+  const head = [h("h1", null, "Team stats"),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope }), false)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), true)]),
+    h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)))];
+  const rows = [...all.entries()].filter(([id]) => tm(id)).map(([id, e]) => ({ id, ...e }));
+  if (!rows.length) return [...head, h("p", { class: "muted" }, offMsg(await getSeason(season)) || "No team stats recorded for this selection.")];
+  const cols = [{ h: "Team", l: true, v: r => tm(r.id).short, r: r => teamCell(r.id, { short: true }) }, { h: "GP", v: r => r.gp },
+    ...TA_KEYS.map(([k, label]) => ({ h: label, v: r => r.v[k] }))];
+  return [...head, h("div", { class: "panel" }, dataTable(cols, rows, 2, true)),
+    h("p", { class: "muted" }, "Points come from every game. Yard averages use only the games with a saved box score (an FCS opponent's is never saved). Opp = allowed by the defense.")];
+}
+
 async function pageStats(params) {
   const cat = params.get("cat") || "passing", scope = params.get("scope") || "season", tid = params.get("team") || "all", wk = params.get("week") || "all";
+  if (cat === "team") return pageTeamAverages(params);
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/stats?" + p; };
   const seasonsList = scope === "career" ? yearsOptions() : [season];
   const sd0 = await getSeason(season);
@@ -719,7 +765,7 @@ async function pageStats(params) {
   const hs = [...teams.values()].filter(t => t.human).sort((a, b) => a.school.localeCompare(b.school));
   const wks = weekChoices(sd0.games);
   const head = [h("h1", null, "Stat leaders"),
-    h("div", { class: "pills" }, CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat))),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), false)]),
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)),
       select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)),
       scope === "season" ? select([["all", "Whole season"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)) : null)];
