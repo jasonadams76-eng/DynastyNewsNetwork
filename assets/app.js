@@ -409,6 +409,17 @@ function posKey(p) {
   const i = POS_ORDER.indexOf(POS_ALIAS[u] || u);
   return i >= 0 ? String(i).padStart(2, "0") : "99" + u;
 }
+// class order for rosters, oldest first (redshirt years sort with their base year); unknown last
+function classRank(c) {
+  const u = String(c || "").toLowerCase();
+  if (!u) return 9;
+  if (/grad/.test(u)) return 0;
+  if (/senior|\bsr\b/.test(u)) return 1;
+  if (/junior|\bjr\b/.test(u)) return 2;
+  if (/sophomore|\bso\b|\bsoph\b/.test(u)) return 3;
+  if (/freshman|\bfr\b/.test(u)) return 4;
+  return 9;
+}
 function sbRow(id, score, rank, lose) {
   const t = tm(id);
   return h("div", { class: "tr" + (lose ? " lose" : "") }, logoOrInitials(id, "lg"),
@@ -602,7 +613,7 @@ async function pageTeam(id) {
     { h: "Result", l: true, r: g => { if (g.up) return [h("a", { href: "#/game/" + season + "/" + g.id }, "Upcoming"), ...watchLinks(g.id)]; const s = sideOf(g, id); const w = s.mine > s.theirs; return [h("a", { href: "#/game/" + season + "/" + g.id }, h("span", { class: w ? "W" : "L" }, w ? "W " : "L "), s.mine + "-" + s.theirs), ...watchLinks(g.id)]; } },
     { h: "", l: true, r: g => gameNote(g) },
   ], schedRows) : h("p", { class: "muted" }, offMsg(sd) || "No games yet."));
-  const pl = ros.filter(p => p.t === id);
+  const pl = ros.filter(p => p.t === id).sort((a, b) => (posKey(a.pos) || "zz").localeCompare(posKey(b.pos) || "zz") || classRank(a.cls) - classRank(b.cls) || String(a.name || "").localeCompare(String(b.name || "")));
   const roster = h("div", { class: "panel" }, h("h2", null, season + " roster"), pl.length ? dataTable([
     { h: "Player", l: true, v: p => p.name, r: p => h("a", { href: "#/player/" + encodeURIComponent(p.pk) }, p.name) },
     { h: "Pos", l: true, v: p => posKey(p.pos), r: p => p.pos || "" }, { h: "Class", l: true, v: p => p.cls || "" },
