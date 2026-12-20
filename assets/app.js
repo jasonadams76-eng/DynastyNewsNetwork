@@ -148,14 +148,15 @@ function excerpt(body) {
 function storyDate(it) { if (!it.at) return ""; const d = new Date(it.at); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); }
 function storyRow(it, s) {
   const teamsEl = it.tm.length ? h("span", { class: "tl" }, it.tm.filter(id => tm(id)).slice(0, 2).map(id => teamCell(id, { short: true }))) : null;
+  const kt = !it.cb && !it.tm.some(id => tm(id)) && KBN[it.k];
   return h("div", { class: "story" },
-    it.cb ? h("img", { class: "sthumb", src: it.cb, alt: it.cn || "" }) : null,
+    it.cb ? h("img", { class: "sthumb", src: it.cb, alt: it.cn || "" }) : kt ? h("img", { class: "sthumb kth", src: kt, alt: "" }) : null,
     h("div", { class: "meta" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), it.wl ? h("span", null, it.wl + ", " + s) : h("span", null, String(s)), teamsEl),
     h("h3", null, h("a", { href: "#/news/" + s + "/" + it.id }, it.t)),
     h("p", { class: "ex" }, excerpt(it.b)));
 }
 async function pageNews(params) {
-  const nd = await getNews(season); const items = nd.items;
+  const nd = await getNews(season); const items = nd.items; await getKindBanners();
   const kind = params.get("type") || "all", tid = params.get("team") || "all", wk = params.get("week") || "all";
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/news?" + p; };
   const kinds = Object.keys(KIND_PILL).filter(k => items.some(i => i.k === k));
@@ -275,7 +276,8 @@ const streamsByGame = new Map();
 const SVC_NAME = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
 const getRecruit = s => getJSON("recruiting/" + s + ".json", true);
 const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
-const getKindBanners = () => getJSON("kindbanners.json", true).then(d => d || {});
+let KBN = {};
+const getKindBanners = () => getJSON("kindbanners.json", true).then(d => (KBN = d || {}));
 const getCoachPhotos = () => getJSON("coachphotos.json", true).then(d => d || {});
 const cAvatar = (map, name, cls) => (map[name] && map[name].p ? h("img", { class: "cph " + (cls || ""), src: map[name].p, alt: "" }) : null);
 const getHistory = () => getJSON("history.json", true).then(d => d || {});
@@ -451,6 +453,7 @@ async function pageHome() {
   const news = (await getNews(season)).items.slice().sort((a, b) => (b.at || "").localeCompare(a.at || ""));
   const off = offMsg(sd);
   const out = [];
+  const kbn = await getKindBanners();
   // lead story + headlines
   const top = h("div", { class: "hm-top" });
   if (news.length) {
@@ -462,18 +465,21 @@ async function pageHome() {
     const shown = lead.cb ? [t1] : humans.length >= 2 ? [humans[0], humans[1]] : humans.length === 1 ? [humans[0]] : [t1];
     const split = shown.length === 2;
     const bg = h("div", { class: "bg" });
+    // a story tied to no human team uses the banner made for its story type, when there is one
+    const kimg = !lead.cb && humans.length === 0 && kbn[lead.k] ? kbn[lead.k] : null;
+    if (kimg) bg.style.backgroundImage = "url('" + kimg + "')";
     const wm = (id, pos) => id != null && tm(id).logo ? h("img", { class: "wm " + pos, src: tm(id).logo, alt: "" }) : null;
-    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, lead.cb ? h("img", { class: "cbn", src: lead.cb, alt: lead.cn || "" }) : wm(shown[0], split ? "hl" : "c"), split ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
+    top.append(h("a", { class: "lead" + (kimg ? " kb" : ""), href: "#/news/" + season + "/" + lead.id }, bg, lead.cb ? h("img", { class: "cbn", src: lead.cb, alt: lead.cn || "" }) : kimg ? null : wm(shown[0], split ? "hl" : "c"), split && !kimg ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
       h("div", { class: "in" }, h("span", { class: "pill" }, KIND_LABEL[lead.k] || "Story"), h("div", { class: "ttl" }, lead.t), h("p", null, excerpt(lead.b)),
         h("div", { class: "meta" }, (lead.wl ? lead.wl + ", " : "") + season + "  \u00b7  Read the full story \u2192"))));
-    Promise.all(shown.map(id => teamColor(id))).then(([c1, c2]) => {
+    if (!kimg) Promise.all(shown.map(id => teamColor(id))).then(([c1, c2]) => {
       if (split && (c1 || c2)) bg.style.background = "linear-gradient(90deg," + (c1 || c2) + " 0%," + (c1 || c2) + " 50%," + (c2 || c1) + " 50%," + (c2 || c1) + " 100%)";
       else if (c1) bg.style.background = c1;
     });
     const rest = news.filter(n => n !== lead).slice(0, 5);
     top.append(h("div", { class: "panel hm-heads" }, h("h2", { class: "hm" }, "Top headlines", h("a", { href: "#/news" }, "All news \u2192")),
       rest.map(n => { const tt = n.tm.find(id => tm(id)); return h("a", { class: "li", href: "#/news/" + season + "/" + n.id },
-        h("span", { class: "dot" }, tt != null ? logoOrInitials(tt, "lg") : null),
+        h("span", { class: "dot" }, tt != null ? logoOrInitials(tt, "lg") : kbn[n.k] ? h("img", { class: "kdot", src: kbn[n.k], alt: "" }) : null),
         h("div", null, h("div", { class: "k" }, KIND_LABEL[n.k] || "Story"), h("div", { class: "t" }, n.t), h("div", { class: "m" }, n.wl || ""))); })));
   } else if (off) out.push(h("div", { class: "panel" }, off));
   if (top.children.length) out.push(top);
