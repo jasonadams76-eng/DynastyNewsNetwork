@@ -337,8 +337,10 @@ async function pageCoach(name) {
   const cd = await getCoaches(); const c = cd.items.find(x => x.n === name); const cph = await getCoachPhotos();
   if (!c) return h("p", null, "Coach not found.");
   const out = [h("div", { class: "head" }, cAvatar(cph, c.n, "lg"), h("div", null, h("h1", null, c.n), h("div", { class: "muted" }, recStr(c.w, c.l, c.t) + " (" + winPct(c).toFixed(3).replace(/^0/, "") + ")" + (c.cur.length ? " \u00b7 Currently coaching " : ""), c.cur.map(id => teamCell(id)))))];
+  const confSeasons = await Promise.all(c.conf.map(x => getSeason(x.s)));  // the conference each title team was in that year
+  const confLabel = (x, i) => { const cn = x.t != null && confSeasons[i] && confSeasons[i].conf ? confSeasons[i].conf[String(x.t)] : null; return x.s + " " + x.sc + (cn ? " (" + cn + ")" : ""); };
   const rows = [["Career record", recStr(c.w, c.l, c.t)],
-    ["Conference titles", c.conf.length ? c.conf.map(x => x.s + " " + x.sc).join(", ") : "None"],
+    ["Conference titles", c.conf.length ? c.conf.map(confLabel).join(", ") : "None"],
     ["National titles", c.nat.length ? c.nat.map(x => x.s + " " + x.sc).join(", ") : "None"],
     ["Bowl record", c.bowl[0] + "-" + c.bowl[1]], ["CFP record", c.cfp[0] + "-" + c.cfp[1]],
     ["Best season", c.best ? c.best.s + " " + c.best.sc + " (" + c.best.w + "-" + c.best.l + ")" : "\u2013"],
