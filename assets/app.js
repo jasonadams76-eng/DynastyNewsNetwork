@@ -149,6 +149,7 @@ function storyDate(it) { if (!it.at) return ""; const d = new Date(it.at); retur
 function storyRow(it, s) {
   const teamsEl = it.tm.length ? h("span", { class: "tl" }, it.tm.filter(id => tm(id)).slice(0, 2).map(id => teamCell(id, { short: true }))) : null;
   return h("div", { class: "story" },
+    it.cb ? h("img", { class: "sthumb", src: it.cb, alt: it.cn || "" }) : null,
     h("div", { class: "meta" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), it.wl ? h("span", null, it.wl + ", " + s) : h("span", null, String(s)), teamsEl),
     h("h3", null, h("a", { href: "#/news/" + s + "/" + it.id }, it.t)),
     h("p", { class: "ex" }, excerpt(it.b)));
@@ -185,6 +186,7 @@ async function pageArticle(s, id) {
   if (!it) return h("p", null, "Story not found.");
   const out = [h("div", { class: "article" },
     h("div", { class: "meta muted" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), [it.wl ? it.wl + ", " + s : String(s), storyDate(it)].filter(Boolean).join(" \u00b7 ")),
+    it.cb ? h("img", { class: "cbanner", src: it.cb, alt: it.cn || "" }) : null,
     h("h1", null, it.t),
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
@@ -272,6 +274,8 @@ const streamsByGame = new Map();
 const SVC_NAME = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
 const getRecruit = s => getJSON("recruiting/" + s + ".json", true);
 const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
+const getCoachPhotos = () => getJSON("coachphotos.json", true).then(d => d || {});
+const cAvatar = (map, name, cls) => (map[name] && map[name].p ? h("img", { class: "cph " + (cls || ""), src: map[name].p, alt: "" }) : null);
 const getHistory = () => getJSON("history.json", true).then(d => d || {});
 const getGotw = () => getJSON("gotw.json", true).then(d => d || { items: [] });
 const starsText = n => (n ? "\u2605".repeat(n) : "\u2013");
@@ -315,20 +319,20 @@ async function pageRecruiting(params) {
 }
 
 async function pageCoaches() {
-  const cd = await getCoaches();
+  const cd = await getCoaches(), cph = await getCoachPhotos();
   if (!cd.items.length) return [h("h1", null, "Coaches"), h("p", { class: "muted" }, "No coaching records yet.")];
   const teamsOf = c => { const seen = new Map(); for (const s of c.seasons) if (!seen.has(s.sc)) seen.set(s.sc, s); return [...seen.values()]; };
   return [h("h1", null, "Coaches"), h("div", { class: "panel" }, dataTable([
-    { h: "Coach", l: true, v: c => c.n, r: c => [h("a", { href: "#/coach/" + encodeURIComponent(c.n) }, c.n), c.cur.length ? " " : "", c.cur.length ? h("span", { class: "badge" }, "active") : null] },
+    { h: "Coach", l: true, v: c => c.n, r: c => [cAvatar(cph, c.n, "sm"), h("a", { href: "#/coach/" + encodeURIComponent(c.n) }, c.n), c.cur.length ? " " : "", c.cur.length ? h("span", { class: "badge" }, "active") : null] },
     { h: "Teams", l: true, r: c => teamsOf(c).map(s => h("span", { class: "tl", style: "margin-right:10px" }, schoolCell(s.t, s.sc))) },
     { h: "W-L", v: c => c.w, r: c => recStr(c.w, c.l, c.t) }, { h: "Pct", v: c => winPct(c), r: c => winPct(c).toFixed(3).replace(/^0/, "") },
     { h: "Conf titles", v: c => c.conf.length }, { h: "Natl titles", v: c => c.nat.length },
   ], cd.items, 2, true))];
 }
 async function pageCoach(name) {
-  const cd = await getCoaches(); const c = cd.items.find(x => x.n === name);
+  const cd = await getCoaches(); const c = cd.items.find(x => x.n === name); const cph = await getCoachPhotos();
   if (!c) return h("p", null, "Coach not found.");
-  const out = [h("h1", null, c.n), h("div", { class: "muted" }, recStr(c.w, c.l, c.t) + " (" + winPct(c).toFixed(3).replace(/^0/, "") + ")" + (c.cur.length ? " \u00b7 Currently coaching " : ""), c.cur.map(id => teamCell(id)))];
+  const out = [h("div", { class: "head" }, cAvatar(cph, c.n, "lg"), h("div", null, h("h1", null, c.n), h("div", { class: "muted" }, recStr(c.w, c.l, c.t) + " (" + winPct(c).toFixed(3).replace(/^0/, "") + ")" + (c.cur.length ? " \u00b7 Currently coaching " : ""), c.cur.map(id => teamCell(id)))))];
   const rows = [["Career record", recStr(c.w, c.l, c.t)],
     ["Conference titles", c.conf.length ? c.conf.map(x => x.s + " " + x.sc).join(", ") : "None"],
     ["National titles", c.nat.length ? c.nat.map(x => x.s + " " + x.sc).join(", ") : "None"],
@@ -453,11 +457,11 @@ async function pageHome() {
     // card colour: one human team (vs a CPU team) = the whole card in that team's colour with its logo centred;
     // two human teams = the card split down the middle, each half its own colour and logo
     const humans = lt.filter(id => tm(id).human);
-    const shown = humans.length >= 2 ? [humans[0], humans[1]] : humans.length === 1 ? [humans[0]] : [t1];
+    const shown = lead.cb ? [t1] : humans.length >= 2 ? [humans[0], humans[1]] : humans.length === 1 ? [humans[0]] : [t1];
     const split = shown.length === 2;
     const bg = h("div", { class: "bg" });
     const wm = (id, pos) => id != null && tm(id).logo ? h("img", { class: "wm " + pos, src: tm(id).logo, alt: "" }) : null;
-    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, wm(shown[0], split ? "hl" : "c"), split ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
+    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, lead.cb ? h("img", { class: "cbn", src: lead.cb, alt: lead.cn || "" }) : wm(shown[0], split ? "hl" : "c"), split ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
       h("div", { class: "in" }, h("span", { class: "pill" }, KIND_LABEL[lead.k] || "Story"), h("div", { class: "ttl" }, lead.t), h("p", null, excerpt(lead.b)),
         h("div", { class: "meta" }, (lead.wl ? lead.wl + ", " : "") + season + "  \u00b7  Read the full story \u2192"))));
     Promise.all(shown.map(id => teamColor(id))).then(([c1, c2]) => {
@@ -565,23 +569,24 @@ function fitPanels(cols, wide) {
   for (const p of over) wide.append(p);
 }
 async function pageTeams() {
-  const sd = await getSeason(season);
+  const sd = await getSeason(season); const cph = await getCoachPhotos();
   const recs = new Map(); for (const rows of Object.values(sd.standings)) for (const r of rows) recs.set(r.team_id, r);
   const list = [...teams.values()].filter(t => t.human).sort((a, b) => (a.vacant - b.vacant) || a.school.localeCompare(b.school));
   return [h("h1", null, "Teams"), h("div", { class: "grid" }, list.map(t => {
     const r = recs.get(t.id);
     return h("a", { class: "card", href: "#/team/" + t.id }, t.logo ? h("img", { class: "logo", src: t.logo, alt: "" }) : null,
-      h("div", null, h("strong", null, t.school), h("div", { class: "muted" }, (sd.coaches[t.id] || t.coach || "No coach") + (r ? " \u00b7 " + rec(r.w, r.l) : ""))));
+      h("div", null, h("strong", null, t.school), h("div", { class: "muted" }, cAvatar(cph, sd.coaches[t.id] || t.coach, "sm"), (sd.coaches[t.id] || t.coach || "No coach") + (r ? " \u00b7 " + rec(r.w, r.l) : ""))));
   }))];
 }
 
 async function pageTeam(id) {
   const t = tm(id); if (!t || !t.human) return h("p", null, "Team not found.");
   const sd = await getSeason(season);
-  const [st, ros] = await Promise.all([getStats(season), getRoster(season)]);
+  const [st, ros] = await Promise.all([getStats(season), getRoster(season)]); const cph = await getCoachPhotos();
   let r = null; for (const rows of Object.values(sd.standings)) for (const x of rows) if (x.team_id === id) r = x;
   const head = h("div", { class: "head" }, t.logo ? h("img", { class: "logo lg", src: t.logo, alt: "" }) : null,
-    h("div", null, h("h1", null, t.school), h("div", { class: "muted" }, [sd.conf[id] || t.conf || "", sd.coaches[id] || t.coach ? " \u00b7 Coach " + (sd.coaches[id] || t.coach) : "", r ? " \u00b7 " + rec(r.w, r.l) + (r.cw + r.cl ? " (" + rec(r.cw, r.cl) + " conf)" : "") : "", season === meta.season && t.rank ? " \u00b7 Ranked #" + t.rank : ""].join(""))));
+    h("div", null, h("h1", null, t.school), h("div", { class: "muted" }, [sd.conf[id] || t.conf || "", sd.coaches[id] || t.coach ? " \u00b7 Coach " + (sd.coaches[id] || t.coach) : "", r ? " \u00b7 " + rec(r.w, r.l) + (r.cw + r.cl ? " (" + rec(r.cw, r.cl) + " conf)" : "") : "", season === meta.season && t.rank ? " \u00b7 Ranked #" + t.rank : ""].join(""))),
+    cAvatar(cph, sd.coaches[id] || t.coach, "lg r"));
   const games = sd.games.filter(g => g.h === id || g.a === id);
   const schedRows = [...sd.games, ...(sd.up || [])].filter(g => g.h === id || g.a === id).sort((a, b) => a.o - b.o);
   const sched = h("div", { class: "panel" }, h("h2", null, season + " schedule"), schedRows.length ? dataTable([
