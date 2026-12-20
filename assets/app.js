@@ -450,13 +450,19 @@ async function pageHome() {
   if (news.length) {
     const lead = news.find(n => n.k === "recap" && n.tm.filter(id => tm(id)).length >= 2) || news[0];
     const lt = lead.tm.filter(id => tm(id)), t1 = lt[0], t2 = lt.length > 1 ? lt[1] : null;
+    // card colour: one human team (vs a CPU team) = the whole card in that team's colour with its logo centred;
+    // two human teams = the card split down the middle, each half its own colour and logo
+    const humans = lt.filter(id => tm(id).human);
+    const shown = humans.length >= 2 ? [humans[0], humans[1]] : humans.length === 1 ? [humans[0]] : [t1];
+    const split = shown.length === 2;
     const bg = h("div", { class: "bg" });
-    const wm = (id, side) => id != null && tm(id).logo ? h("img", { class: "wm " + side, src: tm(id).logo, alt: "" }) : null;
-    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, wm(t1, t2 != null ? "l" : "r"), wm(t2, "r"), h("div", { class: "shade" }),
+    const wm = (id, pos) => id != null && tm(id).logo ? h("img", { class: "wm " + pos, src: tm(id).logo, alt: "" }) : null;
+    top.append(h("a", { class: "lead", href: "#/news/" + season + "/" + lead.id }, bg, wm(shown[0], split ? "hl" : "c"), split ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
       h("div", { class: "in" }, h("span", { class: "pill" }, KIND_LABEL[lead.k] || "Story"), h("div", { class: "ttl" }, lead.t), h("p", null, excerpt(lead.b)),
         h("div", { class: "meta" }, (lead.wl ? lead.wl + ", " : "") + season + "  \u00b7  Read the full story \u2192"))));
-    Promise.all([t1 != null ? teamColor(t1) : null, t2 != null ? teamColor(t2) : null]).then(([c1, c2]) => {
-      if (c1 || c2) bg.style.background = "linear-gradient(110deg," + (c1 || c2) + " 0%,#0d1422 50%," + (c2 || c1) + " 100%)";
+    Promise.all(shown.map(id => teamColor(id))).then(([c1, c2]) => {
+      if (split && (c1 || c2)) bg.style.background = "linear-gradient(90deg," + (c1 || c2) + " 0%," + (c1 || c2) + " 50%," + (c2 || c1) + " 50%," + (c2 || c1) + " 100%)";
+      else if (c1) bg.style.background = c1;
     });
     const rest = news.filter(n => n !== lead).slice(0, 5);
     top.append(h("div", { class: "panel hm-heads" }, h("h2", { class: "hm" }, "Top headlines", h("a", { href: "#/news" }, "All news \u2192")),
