@@ -182,15 +182,16 @@ async function pageNews(params) {
   return [...head, box, more];
 }
 async function pageArticle(s, id) {
-  const nd = await getNews(+s); const it = nd.items.find(x => x.id === id);
+  const nd = await getNews(+s); const it = nd.items.find(x => x.id === id); const kb = await getKindBanners();
   if (!it) return h("p", null, "Story not found.");
   const out = [h("div", { class: "article" },
     h("div", { class: "meta muted" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), [it.wl ? it.wl + ", " + s : String(s), storyDate(it)].filter(Boolean).join(" \u00b7 ")),
-    it.cb ? h("img", { class: "cbanner", src: it.cb, alt: it.cn || "" }) : null,
+    kb[it.k] ? h("img", { class: "kbanner", src: kb[it.k], alt: KIND_LABEL[it.k] || "" }) : null,
     h("h1", null, it.t),
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
     renderMd(it.b),
+    it.cb ? h("img", { class: "cbanner small", src: it.cb, alt: it.cn || "" }) : null,
     it.g ? h("p", null, h("a", { href: "#/game/" + s + "/" + it.g }, "View the box score \u2192")) : null,
     h("p", null, h("a", { href: "#/news" }, "\u2190 All stories")))];
   return out;
@@ -274,6 +275,7 @@ const streamsByGame = new Map();
 const SVC_NAME = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
 const getRecruit = s => getJSON("recruiting/" + s + ".json", true);
 const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
+const getKindBanners = () => getJSON("kindbanners.json", true).then(d => d || {});
 const getCoachPhotos = () => getJSON("coachphotos.json", true).then(d => d || {});
 const cAvatar = (map, name, cls) => (map[name] && map[name].p ? h("img", { class: "cph " + (cls || ""), src: map[name].p, alt: "" }) : null);
 const getHistory = () => getJSON("history.json", true).then(d => d || {});

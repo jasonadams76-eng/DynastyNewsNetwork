@@ -120,3 +120,4 @@ main.wrap{padding-top:18px}
 .cbanner{display:block;width:100%;max-width:720px;border-radius:12px;margin:0 0 14px}
 .story .sthumb{float:right;width:190px;border-radius:8px;margin:2px 0 6px 12px}
 @media(max-width:820px){.lead .cbn{top:18px;width:92%}.story .sthumb{width:130px}.cph.lg{width:64px;height:64px}}
+.kbanner{display:block;width:100%;max-width:720px;border-radius:12px;margin:0 0 14px}.cbanner.small{max-width:400px;margin:6px 0 14px}
