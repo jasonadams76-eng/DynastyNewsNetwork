@@ -943,7 +943,10 @@ async function init() {
     sel.replaceChildren(...years.map(y => h("option", { value: y }, y)));
     sel.value = String(season);
     sel.addEventListener("change", () => { setSeason(sel.value); route(); });
-    document.getElementById("foot").textContent = "Updated " + new Date(meta.updated).toLocaleString();
+    try {
+      const u = document.getElementById("upd"), d = new Date(meta.updated);
+      if (u && !isNaN(d)) { u.textContent = "Updated " + d.toLocaleString(); u.hidden = false; }
+    } catch (e) { /* no updated time */ }
     searchBox();
     advanceClock();
     window.addEventListener("hashchange", route);
