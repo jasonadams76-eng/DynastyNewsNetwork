@@ -663,7 +663,15 @@ async function pageTeam(id) {
   const trecs = trec.length ? h("div", { class: "panel" }, h("h2", null, "School records"), compactRecords(trec), h("p", null, h("a", { href: "#/records?team=" + id }, "Full record book \u2192"))) : null;
   const trivs = rivAll.items.filter(r => (r.a === id || r.b === id) && tm(r.a) && tm(r.b));
   const trivP = trivs.length ? h("div", { class: "panel" }, h("h2", null, "Rivalries"), trivs.map(r => { const o = r.a === id ? r.b : r.a; const mine = r.a === id ? r.aw : r.bw, theirs = r.a === id ? r.bw : r.aw; return h("div", { class: "gl rl" }, teamCell(o, { short: true }), h("b", null, mine + "-" + theirs + (r.ties ? "-" + r.ties : "")), r.label ? h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label) : null, r.trophy ? h("span", { class: "muted" }, "\uD83C\uDFC6 " + r.trophy.name) : null); }), h("p", null, h("a", { href: "#/rivalries" }, "All rivalries \u2192"))) : null;
-  const tnews = relatedPanel("Team news", (await getNews(season)).items.filter(i => i.tm.includes(id)).slice(0, 5), season);
+  const tstories = (await getNews(season)).items.filter(i => i.tm.includes(id));
+  const tnews = h("div", { class: "panel" }, h("h2", null, "Team news"));
+  if (!tstories.length) tnews.append(h("p", { class: "muted" }, "No stories about " + t.school + " yet for " + season + "."));
+  else {
+    let shown = 0;
+    const more = h("button", { class: "more", onclick: () => drawNews() }, "Show more");
+    const drawNews = () => { for (const it of tstories.slice(shown, shown + 10)) tnews.insertBefore(storyRow(it, season), more); shown = Math.min(tstories.length, shown + 10); more.hidden = shown >= tstories.length; };
+    tnews.append(more); drawNews();
+  }
   for (const [p, o] of [[roster, 1], [leaders, 2], [sched, 3], [trecs, 4], [history, 5]]) if (p) p.dataset.ord = o;
   const taAll = await taCombine([season]); const taMine = taAll.get(id);
   const taPanel = taMine ? h("div", { class: "panel" }, h("h2", null, season + " team averages"), dataTable([
@@ -671,7 +679,9 @@ async function pageTeam(id) {
     { h: "Avg", r: x => fmt(x.v) }, { h: "Rank", r: x => (x.rk ? "#" + x.rk[0] + " of " + x.rk[1] : "\u2013") }],
     TA_KEYS.map(([k, label]) => ({ label: label.replace("Opp ", "Allowed: "), v: taMine.v[k], rk: taRank(taAll, id, k) }))),
     h("p", { class: "muted" }, "Ranks are among the dynasty's human teams; for the Allowed lines lower is better. Yard averages use only the games with a saved box score.")) : null;
-  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
+  const lead = leaders.children.length > 1 ? leaders : null;
+  [sched, tnews, taPanel, roster, lead, trecr, trivP, trecs, history].forEach((p, i) => { if (p) p.style.order = i + 1; });   // phone: one column, news right after the schedule
+  const cols = h("div", { class: "cols tp" }, h("div", null, sched, taPanel, roster, lead), h("div", null, tnews, trecr, trivP, trecs, history));
   const wide = h("div", { class: "wide" });
   setTimeout(() => fitPanels(cols, wide), 0);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels(cols, wide));
