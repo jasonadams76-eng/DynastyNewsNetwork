@@ -46,7 +46,9 @@ function sideOf(g, tid) {
   const home = g.h === tid;
   return { home, opp: home ? g.a : g.h, mine: home ? g.hs : g.as, theirs: home ? g.as : g.hs, oppRank: home ? g.ar : g.hr, myRank: home ? g.hr : g.ar };
 }
-function gameNote(g) { const n = g.bowl || (g.po ? "CFP" : "") || (g.ot ? "OT" : ""); return gotwIds.has(g.id) ? "\u2B50 Game of the Week" + (n ? " \u00b7 " + n : "") : n; }
+function isHvH(g) { const a = teams.get(g.a), b = teams.get(g.h); return !!(a && b && a.human && b.human && !a.vacant && !b.vacant); }
+const hvhCls = g => (isHvH(g) ? "hvh" : "");
+function gameNote(g) { let n = g.bowl || (g.po ? "CFP" : "") || (g.ot ? "OT" : ""); if (isHvH(g)) n = "\uD83E\uDD1D Human vs Human" + (n ? " \u00b7 " + n : ""); return gotwIds.has(g.id) ? "\u2B50 Game of the Week" + (n ? " \u00b7 " + n : "") : n; }
 function pillLink(label, href, on) { return h("a", { href, class: on ? "on" : "" }, label); }
 // friendly note for pages that would be blank because the current season has no games or schedule yet
 function offMsg(sd, what) {
@@ -56,7 +58,7 @@ function offMsg(sd, what) {
 function yearsOptions() { return meta.seasons.length ? meta.seasons : [meta.season]; }
 
 // sortable table: cols = [{h, v(row)->sort value, r(row)->node, l:left-align}]
-function dataTable(cols, rows, sortIdx, desc) {
+function dataTable(cols, rows, sortIdx, desc, rowCls) {
   let si = sortIdx == null ? -1 : sortIdx, sd = !!desc, data = rows.slice();
   const wrap = h("div", { class: "scroll" });
   function draw() {
@@ -65,7 +67,7 @@ function dataTable(cols, rows, sortIdx, desc) {
       data.sort((a, b) => { const x = c.v(a), y = c.v(b), nx = x == null || Number.isNaN(x), ny = y == null || Number.isNaN(y); if (nx || ny) return nx - ny; const r = (x > y) - (x < y); return sd ? -r : r; });  // blanks always last
     }
     const head = h("tr", null, cols.map((c, i) => h("th", { class: (c.l ? "l " : "") + (c.v ? "" : "nosort"), onclick: c.v ? () => { if (si === i) sd = !sd; else { si = i; sd = !c.l; } draw(); } : null }, c.h + (i === si ? (sd ? " \u25BC" : " \u25B2") : ""))));
-    wrap.replaceChildren(h("table", null, h("thead", null, head), h("tbody", null, data.map(r => h("tr", null, cols.map(c => h("td", { class: c.l ? "l" : "" }, c.r ? c.r(r) : fmt(c.v(r)))))))));
+    wrap.replaceChildren(h("table", null, h("thead", null, head), h("tbody", null, data.map(r => h("tr", rowCls ? { class: rowCls(r) || "" } : null, cols.map(c => h("td", { class: c.l ? "l" : "" }, c.r ? c.r(r) : fmt(c.v(r)))))))));
   }
   draw();
   return wrap;
@@ -699,7 +701,7 @@ async function pageTeam(id) {
     { h: "Week", l: true, r: g => g.wl }, { h: "Opponent", l: true, r: g => { const s = sideOf(g, id); return [s.home ? "vs " : "at ", teamCell(s.opp, { rank: s.oppRank })]; } },
     { h: "Result", l: true, r: g => { if (g.up) return [h("a", { href: "#/game/" + season + "/" + g.id }, "Upcoming"), ...watchLinks(g.id)]; const s = sideOf(g, id); const w = s.mine > s.theirs; return [h("a", { href: "#/game/" + season + "/" + g.id }, h("span", { class: w ? "W" : "L" }, w ? "W " : "L "), s.mine + "-" + s.theirs), ...watchLinks(g.id)]; } },
     { h: "", l: true, r: g => gameNote(g) },
-  ], schedRows) : h("p", { class: "muted" }, offMsg(sd) || "No games yet."));
+  ], schedRows, undefined, undefined, hvhCls) : h("p", { class: "muted" }, offMsg(sd) || "No games yet."));
   const pl = ros.filter(p => p.t === id).sort((a, b) => (posKey(a.pos) || "zz").localeCompare(posKey(b.pos) || "zz") || classRank(a.cls) - classRank(b.cls) || String(a.name || "").localeCompare(String(b.name || "")));
   const roster = h("div", { class: "panel" }, h("h2", null, season + " roster"), pl.length ? dataTable([
     { h: "Player", l: true, v: p => p.name, r: p => h("a", { href: "#/player/" + encodeURIComponent(p.pk) }, p.name) },
@@ -764,19 +766,20 @@ async function pageTeam(id) {
 
 async function pageSchedule(params) {
   const sd = await getSeason(season);
-  const wk = params.get("week") || "all", tid = params.get("team") || "all";
+  const wk = params.get("week") || "all", tid = params.get("team") || "all", hv = params.get("hvh") === "1";
   const allG = [...sd.games, ...(sd.up || [])].sort((a, b) => a.o - b.o);
   const wks = weekChoices(allG);
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/schedule?" + p; };
   const hs = [...teams.values()].filter(t => t.human).sort((a, b) => a.school.localeCompare(b.school));
   const filters = h("div", { class: "filters" }, select([["all", "All weeks"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)),
-    select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)));
-  const games = allG.filter(g => (wk === "all" || g.wk === wk) && (tid === "all" || String(g.h) === tid || String(g.a) === tid));
+    select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)),
+    h("label", { class: "hvhf" }, h("input", { type: "checkbox", checked: hv, onchange: e => upd("hvh", e.target.checked ? "1" : "0") }), " Human vs Human only"));
+  const games = allG.filter(g => (wk === "all" || g.wk === wk) && (tid === "all" || String(g.h) === tid || String(g.a) === tid) && (!hv || isHvH(g)));
   return [h("h1", null, season + " schedule"), filters, games.length ? h("div", { class: "panel" }, dataTable([
     { h: "Week", l: true, v: g => g.o, r: g => g.wl }, { h: "Away", l: true, r: g => teamCell(g.a, { rank: g.ar }) }, { h: "", v: g => g.as, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.as) },
     { h: "Home", l: true, r: g => teamCell(g.h, { rank: g.hr }) }, { h: "", v: g => g.hs, r: g => g.up ? h("span", { class: "muted" }, "\u2013") : h("b", null, g.hs) },
     { h: "", l: true, r: g => g.up ? ["Upcoming", gameNote(g) ? " \u00b7 " + gameNote(g) : ""] : gameNote(g) }, { h: "", l: true, r: g => [h("a", { href: "#/game/" + season + "/" + g.id }, g.up ? "matchup" : "box score"), ...watchLinks(g.id)] },
-  ], games, 0)) : h("p", { class: "muted" }, offMsg(sd) || "No games match.")];
+  ], games, 0, undefined, hvhCls)) : h("p", { class: "muted" }, offMsg(sd) || "No games match.")];
 }
 
 async function pageGame(s, gid) {

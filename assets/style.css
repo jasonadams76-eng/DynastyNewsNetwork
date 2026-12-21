@@ -133,3 +133,7 @@ main.wrap{padding-top:18px}
 .trt{font-size:13px;font-weight:700;margin-left:12px;vertical-align:middle;color:var(--text);white-space:nowrap}
 @media(max-width:600px){.trt{display:block;margin:4px 0 0}}
 @media(max-width:820px){.cols.tp>div{display:contents}}
+
+/* Human vs Human games on schedules */
+tr.hvh td{background:rgba(240,185,11,.10)}tr.hvh td:first-child{box-shadow:inset 3px 0 0 #f0b90b}tr.hvh:hover td{background:rgba(240,185,11,.18)}
+.hvhf{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:14px;cursor:pointer}
