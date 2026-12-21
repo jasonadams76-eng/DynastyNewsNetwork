@@ -905,10 +905,13 @@ async function searchBox() {
 }
 // ---------- "advance to Week N in ..." clock (top right of the banner) ----------
 const ADV_GRACE_MS = 12 * 3600 * 1000;      // "Advance due" shows this long after the time, then the countdown hides
-function advanceClock() {
-  const el = document.getElementById("adv"); if (!el || !meta || !meta.week_label) return;
-  const when = meta.next_advance ? Date.parse(meta.next_advance) : NaN;
-  const cur = h("div", { class: "adv-cur" }, meta.season + " \u00b7 " + meta.week_label);
+async function advanceClock() {
+  const el = document.getElementById("adv"); if (!el || !meta) return;
+  let a = null; try { const r = await fetch("data/advance.json", { cache: "no-cache" }); if (r.ok) a = await r.json(); } catch (e) {}
+  a = a || { season: meta.season, week_label: meta.week_label, next_advance: meta.next_advance, next_label: meta.next_label };
+  if (!a.week_label) return;
+  const when = a.next_advance ? Date.parse(a.next_advance) : NaN;
+  const cur = h("div", { class: "adv-cur" }, a.season + " \u00b7 " + a.week_label);
   const line = h("div", { class: "adv-to" }), tick = h("div", { class: "adv-t" });
   el.replaceChildren(cur);
   if (!isNaN(when)) { el.append(line, tick); el.title = "Planned for " + new Date(when).toLocaleString([], { dateStyle: "full", timeStyle: "short" }); }
@@ -917,8 +920,8 @@ function advanceClock() {
     const left = when - Date.now();
     if (isNaN(when) || left < -ADV_GRACE_MS) { line.textContent = ""; tick.textContent = ""; line.hidden = tick.hidden = true; el.removeAttribute("title"); return; }
     line.hidden = tick.hidden = false;
-    if (left <= 0) { line.textContent = "Advance to " + meta.next_label; tick.textContent = "Advance due"; return; }
-    line.textContent = "Advance to " + meta.next_label + " in:";
+    if (left <= 0) { line.textContent = "Advance to " + a.next_label; tick.textContent = "Advance due"; return; }
+    line.textContent = "Advance to " + a.next_label + " in:";
     const s = Math.floor(left / 1000), d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
     tick.textContent = (d ? d + "d " : "") + hh + "h " + String(m).padStart(2, "0") + "m " + String(ss).padStart(2, "0") + "s";
   };
