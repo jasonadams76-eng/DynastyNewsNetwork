@@ -8,6 +8,8 @@ a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 .hero{display:flex;justify-content:center;padding:10px 0 4px;color:var(--text)}
 .hero img{max-height:170px;max-width:100%;height:auto;width:auto;border-radius:8px;display:block}
 .hero.brand{font-weight:700;font-size:20px;padding:14px 0}
+.hdr{position:relative}.adv{position:absolute;right:14px;top:12px;text-align:right;line-height:1.35;background:rgba(0,0,0,.28);border:1px solid var(--line);border-radius:10px;padding:8px 12px}.adv-cur{font-weight:700;font-size:14px}.adv-to{font-size:12px;color:var(--muted)}.adv-t{font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
+@media(max-width:900px){.adv{position:static;margin:0 0 8px;text-align:center}}
 .bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding-top:8px;padding-bottom:8px}
 .brand{font-weight:700;color:var(--text);font-size:17px}
 nav{display:flex;gap:4px}nav a{color:var(--muted);padding:6px 10px;border-radius:6px}nav a.on,nav a:hover{background:var(--line);color:var(--text);text-decoration:none}
