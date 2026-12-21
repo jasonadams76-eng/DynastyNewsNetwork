@@ -139,3 +139,8 @@ tr.hvh td{background:rgba(240,185,11,.10)}tr.hvh td:first-child{box-shadow:inset
 .hvhf{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:14px;cursor:pointer}
 
 .rul{list-style:none;margin:0;padding:0}.rul li{padding:8px 0;border-bottom:1px solid var(--line)}.rul li:last-child{border-bottom:0}
+a.nl { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+a.nl:hover { text-decoration: underline solid; }
+p.pri { margin: .55em 0; }
+p.pri a.tl { color: inherit; }
+

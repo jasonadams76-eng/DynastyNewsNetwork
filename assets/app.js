@@ -116,15 +116,47 @@ function inlineMd(text) {
   const out = []; const re = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w])|`[^`\n]+`)/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(...linkify(text.slice(last, m.index)));
     const s = m[0];
     if (s.startsWith("**") || s.startsWith("__")) out.push(h("strong", null, inlineMd(s.slice(2, -2))));
     else if (s[0] === "`") out.push(h("code", null, s.slice(1, -1)));
     else out.push(h("em", null, inlineMd(s.slice(1, -1))));
     last = m.index + s.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...linkify(text.slice(last)));
   return out;
+}
+// names in a story that link to a player's or coach's page (the export lists the exact spellings; see webexport/news.py)
+let LINKS = null, LINKRE = null;
+function setLinks(map) {
+  LINKS = null; LINKRE = null;
+  const keys = Object.keys(map || {}); if (!keys.length) return;
+  LINKS = map; keys.sort((a, b) => b.length - a.length);
+  LINKRE = new RegExp("(?<![\\w])(?:" + keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![\\w])", "g");
+}
+function linkify(str) {
+  if (!LINKRE || !str) return [str];
+  const out = []; let last = 0, m; LINKRE.lastIndex = 0;
+  while ((m = LINKRE.exec(str))) {
+    if (m.index > last) out.push(str.slice(last, m.index));
+    out.push(LINKS[m[0]] ? h("a", { href: LINKS[m[0]], class: "nl" }, m[0]) : m[0]);
+    last = m.index + m[0].length;
+  }
+  if (last < str.length) out.push(str.slice(last));
+  return out;
+}
+// DNN Power Rankings post: rank, linked team, record, blurb
+function renderPR(it) {
+  return h("div", { class: "body" }, it.pr.map(r => h("p", { class: "pri" },
+    h("strong", null, r.r + ". ", r.t ? h("a", { href: "#/team/" + r.t, class: "tl" }, r.s) : r.s),
+    r.rec ? " (" + r.rec + ")" : "", " \u2014 ", inlineMd(r.b))));
+}
+function renderStory(it) {
+  const map = {};
+  for (const [k, v] of Object.entries(it.pl || {})) map[k] = "#/player/" + encodeURIComponent(v);
+  for (const [k, v] of Object.entries(it.co || {})) map[k] = "#/coach/" + encodeURIComponent(v);
+  setLinks(map);
+  try { return it.pr && it.pr.length ? renderPR(it) : renderMd(it.b); } finally { setLinks(null); }
 }
 function renderMd(body) {
   const out = []; let para = [], list = null, listKind = "", quote = null;
@@ -193,7 +225,7 @@ async function pageArticle(s, id) {
     h("h1", null, it.t),
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
-    renderMd(it.b),
+    renderStory(it),
     it.cb ? h("img", { class: "cbanner small", src: it.cb, alt: it.cn || "" }) : null,
     it.g ? h("p", null, h("a", { href: "#/game/" + s + "/" + it.g }, "View the box score \u2192")) : null,
     h("p", null, h("a", { href: "#/news" }, "\u2190 All stories")))];
@@ -824,7 +856,7 @@ async function pageGame(s, gid) {
     const same = i => (i.k === "preview" || i.k === "prediction") && String(i.wk) === String(g.wk) && i.tm.length === 2 && i.tm.includes(g.a) && i.tm.includes(g.h);
     for (const it of (await getNews(+s)).items.filter(same).sort((a, b) => (a.k === "preview" ? 0 : 1) - (b.k === "preview" ? 0 : 1))) {
       o.push(h("div", { class: "panel article" }, h("div", { class: "meta" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Preview")),
-        h("h2", null, it.t), renderMd(it.b), h("p", null, h("a", { href: "#/news/" + s + "/" + it.id }, "Open in News \u2192"))));
+        h("h2", null, it.t), renderStory(it), h("p", null, h("a", { href: "#/news/" + s + "/" + it.id }, "Open in News \u2192"))));
     }
     return o;
   }
