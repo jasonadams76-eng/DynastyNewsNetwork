@@ -603,12 +603,11 @@ async function pageTeams() {
 
 async function ratingsPanel() {
   const rd = await getRatings(); if (!rd || !rd.items.length) return null;
-  const rows = rd.items.filter(r => teams.get(r.t));
+  const rows = rd.items.filter(r => teams.get(r.t) && Number(r.s) === Number(season));
   if (!rows.length) return null;
-  return h("div", { class: "panel" }, h("h2", null, "Team ratings"), dataTable([
+  return h("div", { class: "panel" }, h("h2", null, season + " team ratings"), dataTable([
     { h: "Team", l: true, v: r => teams.get(r.t).school, r: r => h("a", { href: "#/team/" + r.t }, teams.get(r.t).school) },
-    { h: "OVR", v: r => r.o, r: r => String(r.o) }, { h: "OFF", v: r => r.f, r: r => String(r.f) }, { h: "DEF", v: r => r.d, r: r => String(r.d) },
-    { h: "Entered", l: true, r: r => r.on || "" }], rows, 1, true));
+    { h: "OVR", v: r => r.o, r: r => String(r.o) }, { h: "OFF", v: r => r.f, r: r => String(r.f) }, { h: "DEF", v: r => r.d, r: r => String(r.d) }], rows, 1, true));
 }
 
 async function pageTeam(id) {
@@ -616,8 +615,9 @@ async function pageTeam(id) {
   const sd = await getSeason(season);
   const [st, ros] = await Promise.all([getStats(season), getRoster(season)]); const cph = await getCoachPhotos();
   let r = null; for (const rows of Object.values(sd.standings)) for (const x of rows) if (x.team_id === id) r = x;
+  const rtd = await getRatings(); const rtm = rtd && rtd.items.find(x => x.t === id && Number(x.s) === Number(season));
   const head = h("div", { class: "head" }, t.logo ? h("img", { class: "logo lg", src: t.logo, alt: "" }) : null,
-    h("div", null, h("h1", null, t.school), h("div", { class: "muted" }, [sd.conf[id] || t.conf || "", sd.coaches[id] || t.coach ? " \u00b7 Coach " + (sd.coaches[id] || t.coach) : "", r ? " \u00b7 " + rec(r.w, r.l) + (r.cw + r.cl ? " (" + rec(r.cw, r.cl) + " conf)" : "") : "", season === meta.season && t.rank ? " \u00b7 Ranked #" + t.rank : ""].join(""))),
+    h("div", null, h("h1", null, t.school, rtm ? h("span", { class: "trt", title: "Team ratings for the " + season + " season" }, "Ovr " + rtm.o + " Off " + rtm.f + " Def " + rtm.d) : null), h("div", { class: "muted" }, [sd.conf[id] || t.conf || "", sd.coaches[id] || t.coach ? " \u00b7 Coach " + (sd.coaches[id] || t.coach) : "", r ? " \u00b7 " + rec(r.w, r.l) + (r.cw + r.cl ? " (" + rec(r.cw, r.cl) + " conf)" : "") : "", season === meta.season && t.rank ? " \u00b7 Ranked #" + t.rank : ""].join(""))),
     cAvatar(cph, sd.coaches[id] || t.coach, "lg r"));
   const games = sd.games.filter(g => g.h === id || g.a === id);
   const schedRows = [...sd.games, ...(sd.up || [])].filter(g => g.h === id || g.a === id).sort((a, b) => a.o - b.o);
@@ -658,8 +658,6 @@ async function pageTeam(id) {
   const [recAll, rivAll] = await Promise.all([getRecords(), getRivals()]);
   const rcd = await getRecruit(season); const rcl = rcd && rcd.classes[String(id)];
   const rcrow = rcl && rcd.rankings.overall.find(x => x.t === id);
-  const rtd = await getRatings(); const rtm = rtd && rtd.items.find(x => x.t === id);
-  const trate = rtm ? h("div", { class: "panel" }, h("h2", null, "Team ratings"), h("p", null, "Overall " + rtm.o + " \u00b7 Offense " + rtm.f + " \u00b7 Defense " + rtm.d), h("p", { class: "muted" }, "Entered " + (rtm.on || ""))) : null;
   const trecr = rcl ? h("div", { class: "panel" }, h("h2", null, season + " recruiting class"), h("p", null, (rcrow ? "#" + rcrow.rank + " of " + rcd.rankings.overall.length + " in the DNN Recruiting Rankings \u00b7 " : "") + rcl.total + " signees"), h("p", { class: "muted" }, [5, 4, 3, 2, 1].filter(k => rcl.stars[String(k)]).map(k => rcl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ")), h("p", null, h("a", { href: "#/recruiting?team=" + id }, "Full class \u2192"))) : null;
   const trec = (recAll.teams[String(id)] || []);
   const trecs = trec.length ? h("div", { class: "panel" }, h("h2", null, "School records"), compactRecords(trec), h("p", null, h("a", { href: "#/records?team=" + id }, "Full record book \u2192"))) : null;
@@ -673,7 +671,7 @@ async function pageTeam(id) {
     { h: "Avg", r: x => fmt(x.v) }, { h: "Rank", r: x => (x.rk ? "#" + x.rk[0] + " of " + x.rk[1] : "\u2013") }],
     TA_KEYS.map(([k, label]) => ({ label: label.replace("Opp ", "Allowed: "), v: taMine.v[k], rk: taRank(taAll, id, k) }))),
     h("p", { class: "muted" }, "Ranks are among the dynasty's human teams; for the Allowed lines lower is better. Yard averages use only the games with a saved box score.")) : null;
-  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trate, trecr, trivP, trecs, history));
+  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
   const wide = h("div", { class: "wide" });
   setTimeout(() => fitPanels(cols, wide), 0);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels(cols, wide));
