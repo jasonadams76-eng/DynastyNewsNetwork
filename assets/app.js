@@ -294,9 +294,58 @@ async function pageRankings() {
   out.push(h("div", { class: "cols rg" }, top, pw));
   return out;
 }
-async function pageRivalries() {
+// who has held a series trophy, worked out from the meetings (first decided game claims it, a tie leaves it where it was)
+function trophyHistory(r) {
+  let holder = null, since = null, changes = 0; const taken = {}, ev = [];
+  taken[r.a] = 0; taken[r.b] = 0;
+  for (const m of r.meetings) {
+    let kind;
+    if (m.w == null) kind = "tied";
+    else if (holder == null) { holder = m.w; since = m; kind = "claimed"; taken[m.w]++; }
+    else if (m.w === holder) kind = "kept";
+    else { holder = m.w; since = m; kind = "took"; taken[m.w]++; changes++; }
+    ev.push({ m, kind, holder });
+  }
+  return { holder, since, changes, taken, ev };
+}
+function trophyCard(r) {
+  const A = tm(r.a), B = tm(r.b); if (!A || !B || !r.trophy) return null;
+  const hist = trophyHistory(r), hid = hist.holder, H = hid != null ? tm(hid) : null;
+  const sinceTxt = hist.since ? " since " + (hist.since.wl ? hist.since.wl + ", " : "") + hist.since.s : "";
+  const bits = [seriesLine(r)];
+  if (r.streak && tm(r.streak.t)) bits.push(tm(r.streak.t).short + " on a " + r.streak.n + "-game win streak");
+  const t = hist.taken;
+  const takenTxt = (t[r.a] + t[r.b]) ? "Won by " + A.short + " " + t[r.a] + "\u00d7, " + B.short + " " + t[r.b] + "\u00d7 \u00b7 changed hands " + hist.changes + (hist.changes === 1 ? " time" : " times") : "Nobody has won it yet";
+  const sum = h("summary", { class: "rh" }, h("div", { class: "rt" },
+    h("span", { class: "badge " + (r.label === "rivalry" ? "rv" : "dv") }, r.label || "other series"),
+    teamCell(r.a), h("span", { class: "vs" }, "vs"), teamCell(r.b)),
+    h("div", { class: "sr trow" }, r.trophy.img ? h("img", { class: "timg", src: r.trophy.img, alt: r.trophy.name, loading: "lazy" }) : null,
+      h("div", null, h("div", null, h("b", null, "\uD83C\uDFC6 " + r.trophy.name)),
+        h("div", null, H ? ["Held by ", teamCell(hid, { short: true }), sinceTxt] : "Not yet won"),
+        h("div", { class: "muted" }, takenTxt), h("div", { class: "muted" }, bits.join(" \u00b7 ")))));
+  const what = e => { const nm = e.m.w === r.a ? A.short : (e.m.w === r.b ? B.short : "");
+    return e.kind === "claimed" ? nm + " won it" : e.kind === "took" ? nm + " took it" : e.kind === "kept" ? nm + " kept it" : "Tie \u2013 stays with " + (tm(e.holder) ? tm(e.holder).short : "the holder"); };
+  const tbl = h("div", { class: "mt" }, dataTable([
+    { h: "Season", l: true, r: x => x.m.s }, { h: "Week", l: true, r: x => x.m.wl },
+    { h: "Result", l: true, r: x => { const m = x.m, w = m.w === r.a ? A : (m.w === r.b ? B : null), txt = (w ? w.short + " " : "Tie ") + Math.max(m.as, m.bs) + "-" + Math.min(m.as, m.bs); return m.g ? h("a", { href: "#/game/" + m.s + "/" + m.g }, txt) : txt; } },
+    { h: "Trophy", l: true, r: x => what(x) },
+  ], hist.ev.slice().reverse()));
+  return h("details", { class: "panel riv" }, sum, tbl);
+}
+async function pageRivalries(params) {
+  const view = params && params.get("view") === "trophies" ? "trophies" : "rivalries";
   const rv = await getRivals(); const items = rv.items;
-  const out = [h("h1", null, "Rivalries"), h("p", { class: "muted" }, "Series between human-controlled teams. Tap a series for every meeting.")];
+  const out = [h("h1", null, "Rivalries"),
+    h("div", { class: "pills" }, pillLink("Rivalries", "#/rivalries", view === "rivalries"), pillLink("Trophies", "#/rivalries?view=trophies", view === "trophies"))];
+  if (view === "trophies") {
+    out.push(h("p", { class: "muted" }, "Named series trophies between human-controlled teams. Tap a trophy for every meeting and who held it."));
+    const rank = r => r.label === "rivalry" ? 0 : (r.label ? 1 : 2);
+    const tl = items.filter(r => r.trophy && tm(r.a) && tm(r.b)).sort((x, y) => rank(x) - rank(y) || y.n - x.n || tm(x.a).school.localeCompare(tm(y.a).school));
+    if (!tl.length) { out.push(h("p", { class: "muted" }, "No series trophies have been set up yet.")); return out; }
+    out.push(...tl.map(r => trophyCard(r)));
+    return out;
+  }
+  out.push(h("p", { class: "muted" }, "Series between human-controlled teams. Tap a series for every meeting."));
   if (!items.length) { out.push(h("p", { class: "muted" }, "No series on record yet.")); return out; }
   const hot = items.filter(i => i.label), rest = items.filter(i => !i.label);
   if (hot.length) out.push(h("h2", null, "Rivalries"), ...hot.map(r => rivalryCard(r)));
@@ -903,7 +952,7 @@ async function route() {
     else if (page === "coach") out = await pageCoach(decodeURIComponent(parts[1] || ""));
     else if (page === "records") out = await pageRecords(params);
     else if (page === "rankings") out = await pageRankings();
-    else if (page === "rivalries") out = await pageRivalries();
+    else if (page === "rivalries") out = await pageRivalries(params);
     else if (page === "teams") out = await pageTeams();
     else if (page === "team") out = await pageTeam(+parts[1]);
     else if (page === "schedule") out = await pageSchedule(params);
