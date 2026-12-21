@@ -108,8 +108,8 @@ function select(opts, value, onchange) {
 }
 
 // ---------- news ----------
-const KIND_LABEL = { recap: "Game Recap", prediction: "Prediction", preview: "Preview", wrap_up: "Wrap-Up", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured" };
-const KIND_PILL = { recap: "Recaps", prediction: "Predictions", preview: "Previews", wrap_up: "Wrap-Ups", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured" };
+const KIND_LABEL = { recap: "Game Recap", prediction: "Prediction", preview: "Preview", wrap_up: "Wrap-Up", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner" };
+const KIND_PILL = { recap: "Recaps", prediction: "Predictions", preview: "Previews", wrap_up: "Wrap-Ups", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner" };
 function inlineMd(text) {
   const out = []; const re = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w])|`[^`\n]+`)/g;
   let last = 0, m;
