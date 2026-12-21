@@ -221,8 +221,8 @@ async function pageArticle(s, id) {
   const nd = await getNews(+s); const it = nd.items.find(x => x.id === id); const kb = await getKindBanners();
   if (!it) return h("p", null, "Story not found.");
   const out = [h("div", { class: "article" },
-    h("div", { class: "meta muted" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), [it.wl ? it.wl + ", " + s : String(s), storyDate(it)].filter(Boolean).join(" \u00b7 ")),
     kb[it.k] ? h("img", { class: "kbanner", src: kb[it.k], alt: KIND_LABEL[it.k] || "" }) : null,
+    h("div", { class: "meta muted" }, h("span", { class: "badge" }, KIND_LABEL[it.k] || "Story"), [it.wl ? it.wl + ", " + s : String(s), storyDate(it)].filter(Boolean).join(" \u00b7 ")),
     h("h1", null, it.t),
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
