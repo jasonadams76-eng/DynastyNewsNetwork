@@ -565,7 +565,7 @@ async function pageHome() {
     const split = shown.length === 2;
     const bg = h("div", { class: "bg" });
     // a story tied to no human team uses the banner made for its story type, when there is one
-    const kimg = !lead.cb && humans.length === 0 && kbn[lead.k] ? kbn[lead.k] : null;
+    const kimg = !lead.cb && (humans.length === 0 || lead.k === "coles_corner" || lead.k === "featured") && kbn[lead.k] ? kbn[lead.k] : null;
     if (kimg) bg.style.backgroundImage = "url('" + kimg + "')";
     const wm = (id, pos) => id != null && tm(id).logo ? h("img", { class: "wm " + pos, src: tm(id).logo, alt: "" }) : null;
     top.append(h("a", { class: "lead" + (kimg ? " kb" : ""), href: "#/news/" + season + "/" + lead.id }, bg, lead.cb ? h("img", { class: "cbn", src: lead.cb, alt: lead.cn || "" }) : kimg ? null : wm(shown[0], split ? "hl" : "c"), split && !kimg ? wm(shown[1], "hr") : null, h("div", { class: "shade" }),
