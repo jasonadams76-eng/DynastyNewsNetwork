@@ -376,36 +376,67 @@ const winPct = c => { const g = c.w + c.l + c.t; return g ? c.w / g : 0; };
 const recStr = (w, l, t) => w + "-" + l + (t ? "-" + t : "");
 function schoolCell(id, name) { return id != null && tm(id) ? teamCell(id) : (name || "?"); }
 
+const UPD_LABEL = { W5: "Week 5", W10: "Week 10", CC: "Conference Championships" };
 async function pageRecruiting(params) {
-  const rd = await getRecruit(season);
-  const type = params.get("type") || "overall", tid = params.get("team") || "";
+  const rd = await getRecruit(season), nd = await getNews(season);
+  const hasNsd = !!(rd && rd.classes && Object.keys(rd.classes).length);
+  const ups = rd && rd.updates ? ["W5", "W10", "CC"].filter(k => rd.updates[k]) : [];
   const out = [h("h1", null, season + " recruiting")];
-  if (!rd) return [...out, h("p", { class: "muted" }, "No Signing Day classes have been recorded for " + season + " yet.")];
-  const list = rd.rankings[type] || [];
-  out.push(h("div", { class: "pills" }, Object.entries(TYPE_NAME).map(([k, l]) => pillLink(l, "#/recruiting?" + new URLSearchParams({ type: k, team: tid }), k === type))));
-  out.push(h("div", { class: "panel" }, h("h2", null, "DNN Recruiting Rankings: " + TYPE_NAME[type]), dataTable([
-    { h: "#", v: r => r.rank, r: r => h("b", null, r.rank) },
-    { h: "Team", l: true, v: r => (tm(r.t) ? tm(r.t).school : ""), r: r => teamCell(r.t) },
-    { h: "Points", v: r => r.pts }, { h: "Signees", v: r => r.n }, { h: "Avg", v: r => r.avg },
-    { h: "Best NAT", v: r => r.best, r: r => (r.best ? "#" + r.best : "\u2013") },
-    { h: "", l: true, r: r => (rd.classes[String(r.t)] ? h("a", { href: "#/recruiting?" + new URLSearchParams({ type, team: r.t }) }, "View class") : "") },
-  ], list, 0)));
-  out.push(h("p", { class: "muted" }, "Rankings compare this dynasty's teams only. NAT is a player's national rank in the game; high school/JUCO recruits and transfers are ranked in separate pools."));
-  const cl = tid && rd.classes[tid];
-  if (cl) {
-    const sb = [5, 4, 3, 2, 1].filter(k => cl.stars[String(k)]).map(k => cl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ");
-    out.push(h("div", { class: "panel" }, h("h2", null, teamCell(+tid), " \u2013 class of " + season),
-      h("p", { class: "muted" }, [cl.total + " signees", sb, cl.hs + " HS, " + cl.jc + " JUCO, " + cl.tr + " transfers"].filter(Boolean).join(" \u00b7 ")),
-      dataTable([
-        { h: "Name", l: true, v: s => s.n, r: s => s.n },
-        { h: "Pos", l: true, v: s => posKey(s.pos), r: s => s.pos }, { h: "Stars", v: s => s.st || 0, r: s => h("span", { class: "stars" }, starsText(s.st)) },
-        { h: "NAT", v: s => s.nr, r: s => (s.nr ? "#" + s.nr : "\u2013") }, { h: "Pos", v: s => s.pr, r: s => (s.pr ? "#" + s.pr : "\u2013") },
-        { h: "State", v: s => s.sr, r: s => (s.sr ? "#" + s.sr : "\u2013") },
-        { h: "Type", l: true, v: s => s.k, r: s => (KIND_NAME[s.k] || s.k) + (s.k === "TR" && s.lab ? " (" + s.lab + ")" : "") },
-        { h: "Ht", v: s => s.h, r: s => feet(s.h) }, { h: "Wt", v: s => s.w }, { h: "Home", l: true, v: s => s.hs },
-      ], cl.signees, 3)));
+  if (!hasNsd && !ups.length) return [...out, h("p", { class: "muted" }, "No Signing Day classes or Recruiting Updates have been recorded for " + season + " yet.")];
+  const views = [...ups.map(k => [k, UPD_LABEL[k] + " Recruiting Update"]), ...(hasNsd ? [["nsd", "National Signing Day"]] : [])];
+  let view = params.get("view"); if (!views.some(v => v[0] === view)) view = views[views.length - 1][0];   // default: the most recent
+  const type = params.get("type") || "overall", tid = params.get("team") || "";
+  const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/recruiting?" + p; };
+  const filt = [select(views, view, v => upd("view", v))];
+  const left = [];
+  if (view !== "nsd") {
+    const u = rd.updates[view];
+    const withTeams = [...new Set(u.items.map(r => r.t))].filter(id => tm(id)).sort((a, b) => tm(a).school.localeCompare(tm(b).school));
+    filt.push(select([["", "All teams"], ...withTeams.map(id => [id, tm(id).school])], tid, v => upd("team", v)));
+    const rows = u.items.filter(r => !tid || String(r.t) === tid);
+    left.push(h("div", { class: "panel" }, h("h2", null, "Commitments \u2013 as of the " + UPD_LABEL[view] + " Recruiting Update"),
+      h("p", { class: "muted" }, rows.length + " commitment" + (rows.length === 1 ? "" : "s") + (tid ? "" : " across " + withTeams.length + " team" + (withTeams.length === 1 ? "" : "s"))),
+      rows.length ? dataTable([
+        { h: "Team", l: true, v: r => (tm(r.t) ? tm(r.t).school : ""), r: r => teamCell(r.t) },
+        { h: "Name", l: true, v: r => r.n, r: r => r.n },
+        { h: "Pos", l: true, v: r => posKey(r.pos), r: r => r.pos }, { h: "Stars", v: r => r.st || 0, r: r => h("span", { class: "stars" }, starsText(r.st)) },
+        { h: "NAT", v: r => r.nr, r: r => (r.nr ? "#" + r.nr : "\u2013") }, { h: "Pos", v: r => r.pr, r: r => (r.pr ? "#" + r.pr : "\u2013") },
+        { h: "State", v: r => r.sr, r: r => (r.sr ? "#" + r.sr : "\u2013") },
+        { h: "Type", l: true, v: r => r.k, r: r => (KIND_NAME[r.k] || r.k) + (r.k === "TR" && r.lab ? " (" + r.lab + ")" : "") },
+        { h: "Ht", v: r => r.h, r: r => feet(r.h) }, { h: "Wt", v: r => r.w }, { h: "Home", l: true, v: r => r.hs },
+      ], rows, 4) : h("p", { class: "muted" }, "No commitments for this team yet."),
+      !tid && u.none.filter(id => tm(id)).length ? h("p", { class: "muted" }, "No commitments yet: ", u.none.filter(id => tm(id)).map((id, i) => [i ? ", " : "", tm(id).school])) : null));
+  } else {
+    const list = rd.rankings[type] || [];
+    left.push(h("div", { class: "pills" }, Object.entries(TYPE_NAME).map(([k, l]) => pillLink(l, "#/recruiting?" + new URLSearchParams({ view: "nsd", type: k, team: tid }), k === type))));
+    left.push(h("div", { class: "panel" }, h("h2", null, "DNN Recruiting Rankings: " + TYPE_NAME[type]), dataTable([
+      { h: "#", v: r => r.rank, r: r => h("b", null, r.rank) },
+      { h: "Team", l: true, v: r => (tm(r.t) ? tm(r.t).school : ""), r: r => teamCell(r.t) },
+      { h: "Points", v: r => r.pts }, { h: "Signees", v: r => r.n }, { h: "Avg", v: r => r.avg },
+      { h: "Best NAT", v: r => r.best, r: r => (r.best ? "#" + r.best : "\u2013") },
+      { h: "", l: true, r: r => (rd.classes[String(r.t)] ? h("a", { href: "#/recruiting?" + new URLSearchParams({ view: "nsd", type, team: r.t }) }, "View class") : "") },
+    ], list, 0)));
+    left.push(h("p", { class: "muted" }, "Rankings compare this dynasty's teams only. NAT is a player's national rank in the game; high school/JUCO recruits and transfers are ranked in separate pools."));
+    const cl = tid && rd.classes[tid];
+    if (cl) {
+      const sb = [5, 4, 3, 2, 1].filter(k => cl.stars[String(k)]).map(k => cl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ");
+      left.push(h("div", { class: "panel" }, h("h2", null, teamCell(+tid), " \u2013 class of " + season),
+        h("p", { class: "muted" }, [cl.total + " signees", sb, cl.hs + " HS, " + cl.jc + " JUCO, " + cl.tr + " transfers"].filter(Boolean).join(" \u00b7 ")),
+        dataTable([
+          { h: "Name", l: true, v: s => s.n, r: s => s.n },
+          { h: "Pos", l: true, v: s => posKey(s.pos), r: s => s.pos }, { h: "Stars", v: s => s.st || 0, r: s => h("span", { class: "stars" }, starsText(s.st)) },
+          { h: "NAT", v: s => s.nr, r: s => (s.nr ? "#" + s.nr : "\u2013") }, { h: "Pos", v: s => s.pr, r: s => (s.pr ? "#" + s.pr : "\u2013") },
+          { h: "State", v: s => s.sr, r: s => (s.sr ? "#" + s.sr : "\u2013") },
+          { h: "Type", l: true, v: s => s.k, r: s => (KIND_NAME[s.k] || s.k) + (s.k === "TR" && s.lab ? " (" + s.lab + ")" : "") },
+          { h: "Ht", v: s => s.h, r: s => feet(s.h) }, { h: "Wt", v: s => s.w }, { h: "Home", l: true, v: s => s.hs },
+        ], cl.signees, 3)));
+    }
   }
-  return out;
+  const arts = nd.items.filter(i => i.k === "recruiting_update");
+  const side = h("div", { class: "panel" }, h("h2", null, "Recruiting Updates"),
+    arts.length ? h("ul", { class: "rul" }, arts.map(a => h("li", null, h("a", { href: "#/news/" + season + "/" + a.id }, a.t), h("div", { class: "muted" }, [a.wl, storyDate(a)].filter(Boolean).join(" \u00b7 ")))))
+      : h("p", { class: "muted" }, "No Recruiting Update articles for " + season + " yet."));
+  return [...out, h("div", { class: "filters" }, filt), h("div", { class: "cols" }, h("div", null, left), h("div", null, side))];
 }
 
 async function pageCoaches() {
