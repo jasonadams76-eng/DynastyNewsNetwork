@@ -640,7 +640,7 @@ async function pageHome() {
     });
     const rest = news.filter(n => n !== lead).slice(0, 5);
     top.append(h("div", { class: "panel hm-heads" }, h("h2", { class: "hm" }, "Top headlines", h("a", { href: "#/news" }, "All news \u2192")),
-      rest.map(n => { const tt = n.tm.find(id => tm(id)); return h("a", { class: "li", href: "#/news/" + season + "/" + n.id },
+      rest.map(n => { const tt = (n.pt != null && tm(n.pt)) ? n.pt : n.tm.find(id => tm(id)); return h("a", { class: "li", href: "#/news/" + season + "/" + n.id },
         h("span", { class: "dot" }, tt != null ? logoOrInitials(tt, "lg") : kbn[n.k] ? h("img", { class: "kdot", src: kbn[n.k], alt: "" }) : null),
         h("div", null, h("div", { class: "k" }, KIND_LABEL[n.k] || "Story"), h("div", { class: "t" }, n.t), h("div", { class: "m" }, n.wl || ""))); })));
   } else if (off) out.push(h("div", { class: "panel" }, off));

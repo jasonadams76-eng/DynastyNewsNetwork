@@ -1,6 +1,6 @@
 :root{--bg:#0e1116;--panel:#171c24;--line:#262d38;--text:#e7ebf1;--muted:#8a95a6;--accent:#4aa3ff;--win:#3fb97a;--loss:#e5564f;}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
+body{margin:0;background:var(--bg) url(bg.jpg) center top/cover no-repeat fixed;color:var(--text);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
 .wrap{max-width:1100px;margin:0 auto;padding:0 14px}
 .top{background:var(--panel)}
