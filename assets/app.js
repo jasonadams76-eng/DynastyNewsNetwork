@@ -275,6 +275,7 @@ let gotwIds = new Set();
 const streamsByGame = new Map();
 const SVC_NAME = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
 const getRecruit = s => getJSON("recruiting/" + s + ".json", true);
+const getRatings = () => getJSON("ratings.json", true);
 const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
 let KBN = {};
 const getKindBanners = () => getJSON("kindbanners.json", true).then(d => (KBN = d || {}));
@@ -597,7 +598,17 @@ async function pageTeams() {
     const r = recs.get(t.id);
     return h("a", { class: "card", href: "#/team/" + t.id }, t.logo ? h("img", { class: "logo", src: t.logo, alt: "" }) : null,
       h("div", null, h("strong", null, t.school), h("div", { class: "muted" }, cAvatar(cph, sd.coaches[t.id] || t.coach, "sm"), (sd.coaches[t.id] || t.coach || "No coach") + (r ? " \u00b7 " + rec(r.w, r.l) : ""))));
-  }))];
+  })), await ratingsPanel()].filter(Boolean);
+}
+
+async function ratingsPanel() {
+  const rd = await getRatings(); if (!rd || !rd.items.length) return null;
+  const rows = rd.items.filter(r => teams.get(r.t));
+  if (!rows.length) return null;
+  return h("div", { class: "panel" }, h("h2", null, "Team ratings"), dataTable([
+    { h: "Team", l: true, v: r => teams.get(r.t).school, r: r => h("a", { href: "#/team/" + r.t }, teams.get(r.t).school) },
+    { h: "OVR", v: r => r.o, r: r => String(r.o) }, { h: "OFF", v: r => r.f, r: r => String(r.f) }, { h: "DEF", v: r => r.d, r: r => String(r.d) },
+    { h: "Entered", l: true, r: r => r.on || "" }], rows, 1, true));
 }
 
 async function pageTeam(id) {
@@ -647,6 +658,8 @@ async function pageTeam(id) {
   const [recAll, rivAll] = await Promise.all([getRecords(), getRivals()]);
   const rcd = await getRecruit(season); const rcl = rcd && rcd.classes[String(id)];
   const rcrow = rcl && rcd.rankings.overall.find(x => x.t === id);
+  const rtd = await getRatings(); const rtm = rtd && rtd.items.find(x => x.t === id);
+  const trate = rtm ? h("div", { class: "panel" }, h("h2", null, "Team ratings"), h("p", null, "Overall " + rtm.o + " \u00b7 Offense " + rtm.f + " \u00b7 Defense " + rtm.d), h("p", { class: "muted" }, "Entered " + (rtm.on || ""))) : null;
   const trecr = rcl ? h("div", { class: "panel" }, h("h2", null, season + " recruiting class"), h("p", null, (rcrow ? "#" + rcrow.rank + " of " + rcd.rankings.overall.length + " in the DNN Recruiting Rankings \u00b7 " : "") + rcl.total + " signees"), h("p", { class: "muted" }, [5, 4, 3, 2, 1].filter(k => rcl.stars[String(k)]).map(k => rcl.stars[String(k)] + " \u00d7 " + k + "\u2605").join(" \u00b7 ")), h("p", null, h("a", { href: "#/recruiting?team=" + id }, "Full class \u2192"))) : null;
   const trec = (recAll.teams[String(id)] || []);
   const trecs = trec.length ? h("div", { class: "panel" }, h("h2", null, "School records"), compactRecords(trec), h("p", null, h("a", { href: "#/records?team=" + id }, "Full record book \u2192"))) : null;
@@ -660,7 +673,7 @@ async function pageTeam(id) {
     { h: "Avg", r: x => fmt(x.v) }, { h: "Rank", r: x => (x.rk ? "#" + x.rk[0] + " of " + x.rk[1] : "\u2013") }],
     TA_KEYS.map(([k, label]) => ({ label: label.replace("Opp ", "Allowed: "), v: taMine.v[k], rk: taRank(taAll, id, k) }))),
     h("p", { class: "muted" }, "Ranks are among the dynasty's human teams; for the Allowed lines lower is better. Yard averages use only the games with a saved box score.")) : null;
-  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trecr, trivP, trecs, history));
+  const cols = h("div", { class: "cols" }, h("div", null, sched, taPanel, tnews, leaders.children.length > 1 ? leaders : null), h("div", null, roster, trate, trecr, trivP, trecs, history));
   const wide = h("div", { class: "wide" });
   setTimeout(() => fitPanels(cols, wide), 0);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitPanels(cols, wide));
