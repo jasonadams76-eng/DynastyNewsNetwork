@@ -674,7 +674,7 @@ async function pageHome() {
       h("div", { class: "ctr muted" }, wg.wl + ", " + season),
       h("div", { class: "ctr" }, sl && sl.length ? h("a", { class: "btn alt", href: sl[0].u, target: "_blank", rel: "noopener noreferrer" }, "\u25B6 Watch live") : h("a", { class: "btn", href: "#/game/" + season + "/" + wg.id }, "Matchup details")),
       also.length ? h("div", { class: "sub" }, "Also this week") : null,
-      also.map(g => h("a", { class: "li sm", href: "#/game/" + season + "/" + g.id }, h("span", { class: "dot" }, logoOrInitials(g.a, "lg")),
+      also.map(g => h("a", { class: "li sm", href: "#/game/" + season + "/" + g.id }, h("span", { class: "dot" }, logoOrInitials((tm(g.h) && tm(g.h).human && !(tm(g.a) && tm(g.a).human)) ? g.h : g.a, "lg")),
         h("div", { class: "t" }, tm(g.a) ? tm(g.a).short : "TBD", " ", h("span", { class: "muted" }, "at"), " ", tm(g.h) ? tm(g.h).short : "TBD"),
         streamsByGame.has(g.id) ? h("span", { class: "pill live" }, "\u25B6 Watch") : null))));
   } else {
