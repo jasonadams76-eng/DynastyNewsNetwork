@@ -110,8 +110,8 @@ function select(opts, value, onchange) {
 }
 
 // ---------- news ----------
-const KIND_LABEL = { recap: "Game Recap", prediction: "Prediction", preview: "Preview", wrap_up: "Wrap-Up", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner", season_preview: "Season Preview" };
-const KIND_PILL = { recap: "Recaps", prediction: "Predictions", preview: "Previews", wrap_up: "Wrap-Ups", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner", season_preview: "Season Previews" };
+const KIND_LABEL = { recap: "Game Recap", prediction: "Prediction", preview: "Preview", wrap_up: "Wrap-Up", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner", season_preview: "Season Preview", game_highlights: "Game Highlights" };
+const KIND_PILL = { recap: "Recaps", prediction: "Predictions", preview: "Previews", wrap_up: "Wrap-Ups", power_rankings: "Power Rankings", playoff_recap: "Playoffs", signing_day: "Signing Day", recruiting_update: "Recruiting Update", featured: "DNN Featured", coles_corner: "Cole's Corner", season_preview: "Season Previews", game_highlights: "Game Highlights" };
 function inlineMd(text) {
   const out = []; const re = /(\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\s][^*\n]*\*|(?<![\w])_[^_\s][^_\n]*_(?![\w])|`[^`\n]+`)/g;
   let last = 0, m;
@@ -227,6 +227,10 @@ async function pageArticle(s, id) {
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
     renderStory(it),
+    it.cl && it.cl.length ? h("div", { class: "clips" }, it.cl.map(c => h("div", { class: "clip" },
+      h("div", null, h("strong", null, (c.tm && tm(c.tm) ? tm(c.tm).school + " " : "") + c.x), c.s ? " \u2014 " + c.s : ""),
+      c.v ? h("video", { controls: true, preload: "none", playsinline: true, src: c.v, style: "max-width:100%;border-radius:8px;margin:6px 0" }) : null,
+      c.w ? h("div", null, h("a", { href: c.w, target: "_blank", rel: "noopener" }, "Watch in the full video \u2192")) : null))) : null,
     it.cb ? h("img", { class: "cbanner small", src: it.cb, alt: it.cn || "" }) : null,
     it.g ? h("p", null, h("a", { href: "#/game/" + s + "/" + it.g }, "View the box score \u2192")) : null,
     h("p", null, h("a", { href: "#/news" }, "\u2190 All stories")))];
