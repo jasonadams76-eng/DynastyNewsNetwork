@@ -401,6 +401,7 @@ const getRatings = () => getJSON("ratings.json", true);
 const getCoaches = () => getJSON("coaches.json", true).then(d => d || { items: [] });
 let KBN = {};
 const getKindBanners = () => getJSON("kindbanners.json", true).then(d => (KBN = d || {}));
+const getCoachFeuds = () => getJSON("coachfeuds.json", true).then(d => d || {});
 const getCoachPhotos = () => getJSON("coachphotos.json", true).then(d => d || {});
 const cAvatar = (map, name, cls) => (map[name] && map[name].p ? h("img", { class: "cph " + (cls || ""), src: map[name].p, alt: "" }) : null);
 const getHistory = () => getJSON("history.json", true).then(d => d || {});
@@ -507,6 +508,9 @@ async function pageCoach(name) {
   if (c.vs.length) right.append(h("div", { class: "panel" }, h("h2", null, "Against other coaches"), dataTable([
     { h: "Coach", l: true, v: x => x.c, r: x => h("a", { href: "#/coach/" + encodeURIComponent(x.c) }, x.c) }, { h: "W", v: x => x.w }, { h: "L", v: x => x.l },
   ], c.vs, 1, true)));
+  const feuds = (await getCoachFeuds())[c.n] || [];
+  if (feuds.length) right.append(h("div", { class: "panel" }, h("h2", null, "Media feuds"), feuds.map(f => h("div", { class: "feud" },
+    h("span", { class: "badge" }, f.l), " ", f.s + " \u00b7 ", h("a", { href: "#/coach/" + encodeURIComponent(f.o) }, f.o), tm(f.t) ? [" \u00b7 ", teamCell(f.t)] : null))));
   out.push(h("div", { class: "cols" }, left, right));
   return out;
 }
