@@ -268,6 +268,7 @@ async function pageRecords(params) {
   const rc = await getRecords(); const tid = params.get("team") || "league";
   const hs = [...teams.values()].filter(t => t.human && (rc.teams[String(t.id)] || []).length).sort((a, b) => a.school.localeCompare(b.school));
   const out = [h("h1", null, "Record Book"),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", true)]),
     h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = "#/records?team=" + v; }))];
   const rows = tid === "league" ? rc.league : (rc.teams[tid] || []);
   if (!rows.length) { out.push(h("p", { class: "muted" }, "No records have been set yet.")); return out; }
@@ -879,6 +880,11 @@ async function pageGame(s, gid) {
     out.push(h("div", { class: "panel scroll" }, h("table", null, h("thead", null, h("tr", null, h("th", { class: "l nosort" }, ""), cols.map(c => h("th", { class: "nosort" }, c)), h("th", { class: "nosort" }, "T"))),
       h("tbody", null, row(g.a, g.ls.away, g.as), row(g.h, g.ls.home, g.hs)))));
   }
+  try {
+    const pk = (await getPreds()).items.find(x => x.g === g.id);
+    if (pk && pk.ok != null) out.push(h("div", { class: "panel" }, "Cole Bratcher picked ", teamCell(pk.p, { short: true }), ": ",
+      h("span", { class: pk.ok ? "W" : "L" }, pk.ok ? "\u2713 Right" : "\u2717 Wrong"), " \u00b7 ", h("a", { href: "#/news/" + pk.s + "/r" + pk.i }, "Read the pick"), " \u00b7 ", h("a", { href: "#/predictions" }, "All picks")));
+  } catch (e) { console.error(e); }
   const box = st.box[g.id] || [];
   if (!box.length) out.push(h("p", { class: "muted" }, "No player stats for this game."));
   for (const tid of [g.a, g.h]) {
@@ -926,7 +932,7 @@ async function pageTeamAverages(params) {
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/stats?" + p; };
   const all = await taCombine(scope === "career" ? yearsOptions() : [season]);
   const head = [h("h1", null, "Team stats"),
-    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope }), false)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), true)]),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope }), false)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), true), pillLink("Records", "#/records", false)]),
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)))];
   const rows = [...all.entries()].filter(([id]) => tm(id)).map(([id, e]) => ({ id, ...e }));
   if (!rows.length) return [...head, h("p", { class: "muted" }, offMsg(await getSeason(season)) || "No team stats recorded for this selection.")];
@@ -962,7 +968,7 @@ async function pageStats(params) {
   const hs = [...teams.values()].filter(t => t.human).sort((a, b) => a.school.localeCompare(b.school));
   const wks = weekChoices(sd0.games);
   const head = [h("h1", null, "Stat leaders"),
-    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), false)]),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), false), pillLink("Records", "#/records", false)]),
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)),
       select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)),
       scope === "season" ? select([["all", "Whole season"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)) : null)];
@@ -1011,13 +1017,75 @@ async function pagePlayer(pk) {
   return out;
 }
 
+// ---------- Cole Bratcher's picks ----------
+const getPreds = () => getJSON("predictions.json", true).then(d => d || { items: [] });
+const predPct = (w, l) => (w + l) ? (100 * w / (w + l)).toFixed(1) + "%" : "\u2013";
+function predStreak(done) {
+  if (!done.length) return "\u2013";
+  const last = done[done.length - 1].ok; let n = 0;
+  for (let i = done.length - 1; i >= 0 && done[i].ok === last; i--) n++;
+  return (last ? "Won " : "Lost ") + n + " straight";
+}
+function predMiss(x) {   // how far the predicted margin was from the real one, from the picked team's side
+  if (x.ok == null) return null;
+  const pickHome = x.p === x.h;
+  const pm = pickHome ? x.ph - x.pa : x.pa - x.ph, am = pickHome ? x.hs - x.as : x.as - x.hs;
+  return Math.abs(pm - am);
+}
+async function pagePredictions(params) {
+  const all = (await getPreds()).items;
+  const out = [h("h1", null, "Cole Bratcher's picks")];
+  if (!all.length) { out.push(h("p", { class: "muted" }, "Cole hasn't made a prediction yet.")); return out; }
+  out.push(h("p", { class: "muted" }, "Every pick Cole has made on a human-vs-human game, scored once the game is played. A pick is right when the team he picked won."));
+  const seasons = [...new Set(all.map(x => x.s))].sort((a, b) => b - a);
+  const sel = params.get("season") || "all";
+  const items = sel === "all" ? all : all.filter(x => String(x.s) === sel);
+  const doneAll = all.filter(x => x.ok != null), done = items.filter(x => x.ok != null);
+  const W = a => a.filter(x => x.ok === 1).length, Lc = a => a.filter(x => x.ok === 0).length;
+  out.push(h("div", { class: "filters" }, select([["all", "All seasons"], ...seasons.map(y => [String(y), y + " season"])], sel, v => { location.hash = "#/predictions?season=" + v; })));
+  const misses = done.map(predMiss).filter(v => v != null);
+  const bySeason = seasons.map(y => { const a = all.filter(x => x.s === y && x.ok != null); return { y, w: W(a), l: Lc(a) }; }).filter(r => r.w + r.l);
+  const best = bySeason.slice().sort((a, b) => (b.w / (b.w + b.l)) - (a.w / (a.w + a.l)) || (b.w + b.l) - (a.w + a.l))[0];
+  const rows = [
+    ["Record", W(done) + "-" + Lc(done) + " (" + predPct(W(done), Lc(done)) + ")"],
+    ["Current streak", predStreak(doneAll)],
+    ["Average miss on the margin", misses.length ? (misses.reduce((p, c) => p + c, 0) / misses.length).toFixed(1) + " points" : "\u2013"],
+    ["Waiting on a result", String(items.filter(x => x.ok == null).length)],
+    ["Best season", best ? best.y + " (" + best.w + "-" + best.l + ")" : "\u2013"]];
+  out.push(h("div", { class: "panel" }, h("h2", null, sel === "all" ? "Career" : sel + " season"), h("dl", { class: "kv" }, rows.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]))));
+  if (sel === "all" && bySeason.length > 1) out.push(h("div", { class: "panel" }, h("h2", null, "Season by season"), dataTable([
+    { h: "Season", l: true, v: r => r.y, r: r => h("a", { href: "#/predictions?season=" + r.y }, String(r.y)) },
+    { h: "Record", v: r => r.w, r: r => r.w + "-" + r.l }, { h: "Pct", v: r => r.w / (r.w + r.l), r: r => predPct(r.w, r.l) }], bySeason, 0, true)));
+  const split = new Map();
+  for (const x of done) for (const id of [x.h, x.a]) {
+    const r = split.get(id) || { id, fw: 0, fl: 0, aw: 0, al: 0 };
+    if (x.p === id) { x.ok ? r.fw++ : r.fl++; } else { x.ok ? r.aw++ : r.al++; }
+    split.set(id, r);
+  }
+  const trows = [...split.values()].filter(r => tm(r.id));
+  if (trows.length) out.push(h("div", { class: "panel" }, h("h2", null, "By team"), h("p", { class: "muted" }, "Cole's record when he picks a team, and when he picks against it."), dataTable([
+    { h: "Team", l: true, v: r => tm(r.id).school, r: r => teamCell(r.id) },
+    { h: "Picking them", v: r => r.fw - r.fl, r: r => r.fw + "-" + r.fl }, { h: "Picking against", v: r => r.aw - r.al, r: r => r.aw + "-" + r.al }], trows, 0, false)));
+  const games = items.slice().reverse();
+  out.push(h("div", { class: "panel" }, h("h2", null, "Every pick"), dataTable([
+    { h: "Week", l: true, v: x => x.s * 1000 + x.i, r: x => x.s + " \u00b7 " + x.wl },
+    { h: "Game", l: true, r: x => h("span", null, teamCell(x.a, { short: true }), " at ", teamCell(x.h, { short: true })) },
+    { h: "Cole's pick", l: true, v: x => (tm(x.p) || {}).school || "", r: x => teamCell(x.p, { short: true }) },
+    { h: "Predicted", r: x => x.pa + " \u2013 " + x.ph }, { h: "Final", r: x => x.ok == null ? "\u2013" : x.as + " \u2013 " + x.hs },
+    { h: "Result", v: x => x.ok == null ? -1 : x.ok, r: x => x.ok == null ? h("span", { class: "muted" }, "Pending") : h("span", { class: x.ok ? "W" : "L" }, x.ok ? "\u2713 Right" : "\u2717 Wrong") },
+    { h: "", r: x => h("span", null, h("a", { href: "#/news/" + x.s + "/r" + x.i }, "Pick"), x.g ? [" \u00b7 ", h("a", { href: "#/game/" + x.s + "/" + x.g }, "Game")] : null) },
+  ], games, 0, true)));
+  out.push(h("p", { class: "muted" }, "Scores read away \u2013 home."));
+  return out;
+}
+
 // ---------- shell ----------
 function setSeason(y) { season = +y; try { localStorage.setItem("season-" + SLUG, String(season)); } catch (e) {} const sel = document.getElementById("season"); if (sel) sel.value = String(season); }
 async function route() {
   const [path, query] = (location.hash.slice(1) || "/").split("?"); const parts = path.split("/").filter(Boolean);
   const params = new URLSearchParams(query || "");
   const page = parts[0] || "home";
-  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" ? "stats" : page === "coach" ? "coaches" : page));
+  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" || page === "records" ? "stats" : page === "coach" ? "coaches" : page));
   renderStrip().catch(console.error);
   try {
     let out;
@@ -1028,6 +1096,7 @@ async function route() {
     else if (page === "coach") out = await pageCoach(decodeURIComponent(parts[1] || ""));
     else if (page === "records") out = await pageRecords(params);
     else if (page === "rankings") out = await pageRankings();
+    else if (page === "predictions") out = await pagePredictions(params);
     else if (page === "rivalries") out = await pageRivalries(params);
     else if (page === "teams") out = await pageTeams();
     else if (page === "team") out = await pageTeam(+parts[1]);
