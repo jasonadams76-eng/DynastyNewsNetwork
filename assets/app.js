@@ -510,7 +510,8 @@ async function pageCoach(name) {
   ], c.vs, 1, true)));
   const feuds = (await getCoachFeuds())[c.n] || [];
   if (feuds.length) right.append(h("div", { class: "panel" }, h("h2", null, "Media feuds"), feuds.map(f => h("div", { class: "feud" },
-    h("span", { class: "badge" }, f.l), " ", f.s + " \u00b7 ", h("a", { href: "#/coach/" + encodeURIComponent(f.o) }, f.o), tm(f.t) ? [" \u00b7 ", teamCell(f.t)] : null))));
+    h("span", { class: "badge" + (f.x ? " cal" : "") }, f.l), " ", f.s + " \u00b7 ", h("a", { href: "#/coach/" + encodeURIComponent(f.o) }, f.o), tm(f.t) ? [" \u00b7 ", teamCell(f.t)] : null,
+    f.a ? [" \u00b7 ", h("a", { href: "#/news/" + f.as + "/" + f.a }, "Read the column")] : null))));
   out.push(h("div", { class: "cols" }, left, right));
   return out;
 }
