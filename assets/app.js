@@ -227,6 +227,7 @@ async function pageArticle(s, id) {
     it.by ? h("div", { class: "muted" }, "By " + it.by) : null,
     it.tm.length ? h("div", { class: "pills" }, it.tm.filter(x => tm(x)).map(x => h("span", null, teamCell(x)))) : null,
     renderStory(it),
+    it.rv ? h("video", { controls: true, preload: "metadata", playsinline: true, src: it.rv, style: "width:100%;max-width:100%;border-radius:8px;margin:10px 0" }) : null,
     it.cl && it.cl.length ? h("div", { class: "clips" }, it.cl.map(c => h("div", { class: "clip" },
       h("div", null, h("strong", null, (c.tm && tm(c.tm) ? tm(c.tm).school + " " : "") + c.x), c.s ? " \u2014 " + c.s : ""),
       c.v ? h("video", { controls: true, preload: "none", playsinline: true, src: c.v, style: "max-width:100%;border-radius:8px;margin:6px 0" }) : null,
