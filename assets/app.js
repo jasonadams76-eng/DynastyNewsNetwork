@@ -724,6 +724,7 @@ function watchLinks(gid) {
 function watchPanel(sl) {
   return h("div", { class: "panel" }, h("h2", null, "\u25B6 Watch"), sl.map(x => h("div", { class: "gl rl" },
     h("a", { href: x.u, target: "_blank", rel: "noopener noreferrer" }, "Watch on " + (SVC_NAME[x.svc] || "stream")),
+    x.d > 0 ? h("span", { class: "muted" }, Math.floor(x.d / 3600) + ":" + String(Math.floor(x.d % 3600 / 60)).padStart(2, "0") + " long") : null,
     x.by ? h("span", { class: "muted" }, x.by) : null, x.t && tm(x.t) ? teamCell(x.t, { short: true }) : null)));
 }
 function upLine(g) {
