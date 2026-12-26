@@ -244,6 +244,7 @@ function relatedPanel(title, list, s) {
 
 // ---------- records + rivalries ----------
 const getRecords = () => getJSON("records.json", true).then(d => d || { league: [], teams: {} });
+const RECORD_KINDS = [["game", "Single game"], ["season", "Season"], ["career", "Career"]];
 const getRivals = () => getJSON("rivalries.json", true).then(d => d || { items: [] });
 function holderCell(r) {
   const t = tm(r.tid);
@@ -268,13 +269,18 @@ function compactRecords(rows) {
 }
 async function pageRecords(params) {
   const rc = await getRecords(); const tid = params.get("team") || "league";
-  const hs = [...teams.values()].filter(t => t.human && (rc.teams[String(t.id)] || []).length).sort((a, b) => a.school.localeCompare(b.school));
+  const kind = ["season", "career"].includes(params.get("kind")) ? params.get("kind") : "game";
+  const book = kind === "game" ? rc : (rc[kind] || { league: [], teams: {} });
+  const go = (t, k) => "#/records?" + new URLSearchParams({ team: t, ...(k === "game" ? {} : { kind: k }) });
+  const hs = [...teams.values()].filter(t => t.human && ((rc.teams[String(t.id)] || []).length || ((rc.season || { teams: {} }).teams[String(t.id)] || []).length || ((rc.career || { teams: {} }).teams[String(t.id)] || []).length)).sort((a, b) => a.school.localeCompare(b.school));
   const out = [h("h1", null, "Record Book"),
     h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", true)]),
-    h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = "#/records?team=" + v; }))];
-  const rows = tid === "league" ? rc.league : (rc.teams[tid] || []);
+    h("div", { class: "pills" }, RECORD_KINDS.map(([k, l]) => pillLink(l, go(tid, k), k === kind))),
+    h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = go(v, kind); }))];
+  const rows = tid === "league" ? book.league : (book.teams[tid] || []);
   if (!rows.length) { out.push(h("p", { class: "muted" }, "No records have been set yet.")); return out; }
-  out.push(h("p", { class: "muted" }, tid === "league" ? "Single-game and streak records for human-controlled teams." : "Single-game records set by this school."), recordTable(rows));
+  const what = kind === "game" ? "Single-game" : kind === "season" ? "Season" : "Career";
+  out.push(h("p", { class: "muted" }, tid === "league" ? what + (kind === "game" ? " and streak" : "") + " records for human-controlled teams." : what + " records set by this school."), recordTable(rows));
   return out;
 }
 function seriesLine(r) {
