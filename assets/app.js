@@ -244,7 +244,7 @@ function relatedPanel(title, list, s) {
 
 // ---------- records + rivalries ----------
 const getRecords = () => getJSON("records.json", true).then(d => d || { league: [], teams: {} });
-const RECORD_KINDS = [["game", "Single game"], ["season", "Season"], ["career", "Career"]];
+const RECORD_KINDS = [["game", "Single game"], ["season", "Season"], ["career", "Career"], ["classics", "Classics"]];
 const getRivals = () => getJSON("rivalries.json", true).then(d => d || { items: [] });
 function holderCell(r) {
   const t = tm(r.tid);
@@ -267,17 +267,33 @@ function compactRecords(rows) {
     { h: "Set", l: true, r: r => r.g ? h("a", { href: "#/game/" + r.s + "/" + r.g }, r.s) : String(r.s || "") },
   ], rows);
 }
+function classicsTable(rows) {
+  const win = r => (r.hs >= r.as ? ["h", "a"] : ["a", "h"]);
+  return h("div", { class: "panel" }, dataTable([
+    { h: "#", r: r => String(rows.indexOf(r) + 1) },
+    { h: "Game", l: true, r: r => { const [w, l] = win(r); const ws = w === "h" ? r.hs : r.as, ls = w === "h" ? r.as : r.hs;
+        return h("div", { class: "gl" }, teamCell(r[w], { short: true, rank: r[w + "r"] }), h("b", null, ws), h("span", { class: "muted" }, "over"),
+          teamCell(r[l], { short: true, rank: r[l + "r"] }), h("b", null, ls)); } },
+    { h: "When", l: true, r: r => r.s + " \u00b7 " + r.wl + (r.bowl ? " \u00b7 " + r.bowl : "") + (r.ot ? " \u00b7 OT" : "") },
+    { h: "", l: true, r: r => h("span", null, h("a", { href: "#/game/" + r.s + "/" + r.g }, "box score"), ...watchLinks(r.g)) },
+  ], rows));
+}
 async function pageRecords(params) {
   const rc = await getRecords(); const tid = params.get("team") || "league";
-  const kind = ["season", "career"].includes(params.get("kind")) ? params.get("kind") : "game";
-  const book = kind === "game" ? rc : (rc[kind] || { league: [], teams: {} });
+  const kind = ["season", "career", "classics"].includes(params.get("kind")) ? params.get("kind") : "game";
+  const book = kind === "game" ? rc : (rc[kind] || { league: [], teams: {} });  // classics has the same {league, teams} shape
   const go = (t, k) => "#/records?" + new URLSearchParams({ team: t, ...(k === "game" ? {} : { kind: k }) });
-  const hs = [...teams.values()].filter(t => t.human && ((rc.teams[String(t.id)] || []).length || ((rc.season || { teams: {} }).teams[String(t.id)] || []).length || ((rc.career || { teams: {} }).teams[String(t.id)] || []).length)).sort((a, b) => a.school.localeCompare(b.school));
+  const hs = [...teams.values()].filter(t => t.human && ((rc.teams[String(t.id)] || []).length || ((rc.season || { teams: {} }).teams[String(t.id)] || []).length || ((rc.career || { teams: {} }).teams[String(t.id)] || []).length || ((rc.classics || { teams: {} }).teams[String(t.id)] || []).length)).sort((a, b) => a.school.localeCompare(b.school));
   const out = [h("h1", null, "Record Book"),
     h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", true)]),
     h("div", { class: "pills" }, RECORD_KINDS.map(([k, l]) => pillLink(l, go(tid, k), k === kind))),
     h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = go(v, kind); }))];
   const rows = tid === "league" ? book.league : (book.teams[tid] || []);
+  if (kind === "classics") {
+    if (!rows.length) { out.push(h("p", { class: "muted" }, "No classic games yet. A classic is a game decided by 8 points or fewer.")); return out; }
+    out.push(h("p", { class: "muted" }, "The closest and biggest games, best first: decided by 8 points or fewer, with extra weight for overtime, playoff and bowl games and games between two human teams."), classicsTable(rows));
+    return out;
+  }
   if (!rows.length) { out.push(h("p", { class: "muted" }, "No records have been set yet.")); return out; }
   const what = kind === "game" ? "Single-game" : kind === "season" ? "Season" : "Career";
   out.push(h("p", { class: "muted" }, tid === "league" ? what + (kind === "game" ? " and streak" : "") + " records for human-controlled teams." : what + " records set by this school."), recordTable(rows));
