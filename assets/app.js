@@ -268,14 +268,16 @@ function compactRecords(rows) {
   ], rows);
 }
 function classicsTable(rows) {
-  const win = r => (r.hs >= r.as ? ["h", "a"] : ["a", "h"]);
+  const side = (r, k) => {
+    const id = k === "a" ? r.a : r.h, sc = k === "a" ? r.as : r.hs, win = k === "a" ? r.as > r.hs : r.hs > r.as;
+    return h("div", { class: "cl-t" + (win ? " cl-w" : " cl-l") }, teamCell(id, { short: true, rank: k === "a" ? r.ar : r.hr }), h("b", { class: "cl-s" }, sc));
+  };
   return h("div", { class: "panel" }, dataTable([
     { h: "#", r: r => String(rows.indexOf(r) + 1) },
-    { h: "Game", l: true, r: r => { const [w, l] = win(r); const ws = w === "h" ? r.hs : r.as, ls = w === "h" ? r.as : r.hs;
-        return h("div", { class: "gl" }, teamCell(r[w], { short: true, rank: r[w + "r"] }), h("b", null, ws), h("span", { class: "muted" }, "over"),
-          teamCell(r[l], { short: true, rank: r[l + "r"] }), h("b", null, ls)); } },
-    { h: "When", l: true, r: r => r.s + " \u00b7 " + r.wl + (r.bowl ? " \u00b7 " + r.bowl : "") + (r.ot ? " \u00b7 OT" : "") },
-    { h: "", l: true, r: r => h("span", null, h("a", { href: "#/game/" + r.s + "/" + r.g }, "box score"), ...watchLinks(r.g)) },
+    { h: "Game", l: true, r: r => h("div", null, side(r, "a"), side(r, "h")) },
+    { h: "When", l: true, r: r => h("div", null,
+        h("div", { class: "cl-when" }, r.s + " \u00b7 " + r.wl + (r.bowl ? " \u00b7 " + r.bowl : "") + (r.ot ? " \u00b7 OT" : "")),
+        h("div", { class: "cl-lk" }, h("a", { href: "#/game/" + r.s + "/" + r.g }, "box score"), ...watchLinks(r.g))) },
   ], rows));
 }
 async function pageRecords(params) {

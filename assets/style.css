@@ -144,3 +144,13 @@ a.nl:hover { text-decoration: underline solid; }
 p.pri { margin: .55em 0; }
 p.pri a.tl { color: inherit; }
 
+
+/* Record Book > Classics: two lines per game (visitor above home), when + links beside them */
+.cl-t{display:flex;align-items:center;gap:8px;line-height:1.9}
+.cl-t .tm{flex:1;min-width:0}
+.cl-s{min-width:28px;text-align:right}
+.cl-l .cl-s{color:var(--muted,#8b93a1);font-weight:400}
+.cl-w .cl-s{font-weight:600}
+.cl-when{line-height:1.9}
+.cl-lk{line-height:1.9}
+.cl-lk a{margin-right:12px}
