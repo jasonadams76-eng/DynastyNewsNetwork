@@ -280,6 +280,28 @@ function classicsTable(rows) {
         h("div", { class: "cl-lk" }, h("a", { href: "#/game/" + r.s + "/" + r.g }, "box score"), ...watchLinks(r.g))) },
   ], rows));
 }
+// ---------- NIL spend (admin-entered; human teams only) ----------
+const getNil = () => getJSON("nil.json", true).then(d => d || { items: [] });
+async function pageNil(params) {
+  const d = await getNil();
+  const items = d.items.filter(r => teams.get(r.t));
+  const head = [h("h1", null, "NIL Spend"),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", false), pillLink("NIL", "#/nil", true)])];
+  if (!items.length) return [...head, h("p", { class: "muted" }, "No NIL numbers have been entered yet.")];
+  const yrs = [...new Set(items.map(r => Number(r.s)))].sort((a, b) => b - a);
+  const want = Number(params.get("season")) || (yrs.includes(Number(season)) ? Number(season) : yrs[0]);
+  const yr = yrs.includes(want) ? want : yrs[0];
+  const rows = items.filter(r => Number(r.s) === yr);
+  const GRP = [["qb", "QB"], ["rb", "RB"], ["wr", "WR"], ["te", "TE"], ["ol", "OL"], ["dl", "DL"], ["lb", "LB"], ["db", "DB"], ["kp", "K/P"]];
+  const num = v => (v == null ? "" : Number(v).toLocaleString());
+  const cols = [{ h: "Team", l: true, v: r => teams.get(r.t).school, r: r => h("a", { href: "#/team/" + r.t }, teams.get(r.t).school) },
+    { h: "NIL", v: r => r.n, r: r => num(r.n) }, ...GRP.map(([k, l]) => ({ h: l, v: r => r[k], r: r => num(r[k]) }))];
+  return [...head,
+    h("div", { class: "filters" }, select(yrs.map(y => [String(y), y + " season"]), String(yr), v => { location.hash = "#/nil?season=" + v; })),
+    dataTable(cols, rows, 1, true),
+    h("p", { class: "muted" }, "NIL spent by human-controlled teams, in total and by position group.")];
+}
+
 async function pageRecords(params) {
   const rc = await getRecords(); const tid = params.get("team") || "league";
   const kind = ["season", "career", "classics"].includes(params.get("kind")) ? params.get("kind") : "game";
@@ -287,7 +309,7 @@ async function pageRecords(params) {
   const go = (t, k) => "#/records?" + new URLSearchParams({ team: t, ...(k === "game" ? {} : { kind: k }) });
   const hs = [...teams.values()].filter(t => t.human && ((rc.teams[String(t.id)] || []).length || ((rc.season || { teams: {} }).teams[String(t.id)] || []).length || ((rc.career || { teams: {} }).teams[String(t.id)] || []).length || ((rc.classics || { teams: {} }).teams[String(t.id)] || []).length)).sort((a, b) => a.school.localeCompare(b.school));
   const out = [h("h1", null, "Record Book"),
-    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", true)]),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope: "season" }), false)), pillLink("Team", "#/stats?cat=team", false), pillLink("Records", "#/records", true), pillLink("NIL", "#/nil", false)]),
     h("div", { class: "pills" }, RECORD_KINDS.map(([k, l]) => pillLink(l, go(tid, k), k === kind))),
     h("div", { class: "filters" }, select([["league", "League records"], ...hs.map(t => [t.id, t.school + " records"])], tid, v => { location.hash = go(v, kind); }))];
   const rows = tid === "league" ? book.league : (book.teams[tid] || []);
@@ -959,7 +981,7 @@ async function pageTeamAverages(params) {
   const upd = (k, v) => { const p = new URLSearchParams(location.hash.split("?")[1] || ""); p.set(k, v); location.hash = "#/stats?" + p; };
   const all = await taCombine(scope === "career" ? yearsOptions() : [season]);
   const head = [h("h1", null, "Team stats"),
-    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope }), false)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), true), pillLink("Records", "#/records", false)]),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope }), false)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), true), pillLink("Records", "#/records", false), pillLink("NIL", "#/nil", false)]),
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)))];
   const rows = [...all.entries()].filter(([id]) => tm(id)).map(([id, e]) => ({ id, ...e }));
   if (!rows.length) return [...head, h("p", { class: "muted" }, offMsg(await getSeason(season)) || "No team stats recorded for this selection.")];
@@ -995,7 +1017,7 @@ async function pageStats(params) {
   const hs = [...teams.values()].filter(t => t.human).sort((a, b) => a.school.localeCompare(b.school));
   const wks = weekChoices(sd0.games);
   const head = [h("h1", null, "Stat leaders"),
-    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), false), pillLink("Records", "#/records", false)]),
+    h("div", { class: "pills" }, [...CATS.map(([c, l]) => pillLink(l, "#/stats?" + new URLSearchParams({ cat: c, scope, team: tid, week: wk }), c === cat)), pillLink("Team", "#/stats?" + new URLSearchParams({ cat: "team", scope }), false), pillLink("Records", "#/records", false), pillLink("NIL", "#/nil", false)]),
     h("div", { class: "filters" }, select([["season", season + " season"], ["career", "Career (all seasons)"]], scope, v => upd("scope", v)),
       select([["all", "All teams"], ...hs.map(t => [t.id, t.school])], tid, v => upd("team", v)),
       scope === "season" ? select([["all", "Whole season"], ...wks.map(w => [w.wk, w.wl])], wk, v => upd("week", v)) : null)];
@@ -1112,7 +1134,7 @@ async function route() {
   const [path, query] = (location.hash.slice(1) || "/").split("?"); const parts = path.split("/").filter(Boolean);
   const params = new URLSearchParams(query || "");
   const page = parts[0] || "home";
-  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" || page === "records" ? "stats" : page === "coach" ? "coaches" : page));
+  for (const a of document.querySelectorAll("#nav a")) a.classList.toggle("on", a.dataset.r === (page === "team" ? "teams" : page === "game" ? "schedule" : page === "player" || page === "records" || page === "nil" ? "stats" : page === "coach" ? "coaches" : page));
   renderStrip().catch(console.error);
   try {
     let out;
@@ -1122,6 +1144,7 @@ async function route() {
     else if (page === "coaches") out = await pageCoaches();
     else if (page === "coach") out = await pageCoach(decodeURIComponent(parts[1] || ""));
     else if (page === "records") out = await pageRecords(params);
+    else if (page === "nil") out = await pageNil(params);
     else if (page === "rankings") out = await pageRankings();
     else if (page === "predictions") out = await pagePredictions(params);
     else if (page === "rivalries") out = await pageRivalries(params);
