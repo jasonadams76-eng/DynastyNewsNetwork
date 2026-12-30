@@ -257,15 +257,16 @@ function recordTable(rows) {
     { h: "Held by", l: true, r: r => holderCell(r) },
     { h: "Against", l: true, r: r => r.opp || "" },
     { h: "Set", l: true, r: r => r.g ? h("a", { href: "#/game/" + r.s + "/" + r.g }, r.wl) : r.wl },
-  ], rows));
+  ], rows, null, false, recNew));
 }
+const recNew = r => (Number(r.s) >= 2026 ? "rec-new" : "");   // records set in 2026 or later are bold
 function compactRecords(rows) {
   return dataTable([
     { h: "Record", l: true, r: r => r.label },
     { h: "Mark", v: r => parseFloat(r.v), r: r => h("span", { class: "rec-v" }, r.v) },
     { h: "By", l: true, r: r => r.who || "" },
     { h: "Set", l: true, r: r => r.g ? h("a", { href: "#/game/" + r.s + "/" + r.g }, r.s) : String(r.s || "") },
-  ], rows);
+  ], rows, null, false, recNew);
 }
 function classicsTable(rows) {
   const side = (r, k) => {
