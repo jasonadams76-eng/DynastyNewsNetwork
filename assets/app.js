@@ -351,7 +351,9 @@ function rivalryCard(r, open) {
 }
 const getTop25 = () => getJSON("top25.json", true);
 // the latest DNN power rankings week for the selected season, with movement; null if there are none
-function powerPanel(withLink) {
+function powerPanel(withLink, sd) {
+  const recOf = id => { if (!sd || !sd.standings) return null; for (const rows of Object.values(sd.standings)) for (const x of rows) if (x.team_id === id) return x; return null; };
+  const recText = id => { const r = recOf(id); if (!r) return ""; const cn = sd.conf && sd.conf[String(id)]; return rec(r.w, r.l) + (r.cw + r.cl ? " \u00b7 " + (cn ? cn + " " : "Conf ") + rec(r.cw, r.cl) : ""); };
   const rk = rankings.seasons[String(season)];
   if (!rk) return null;
   const weeks = Object.keys(rk).sort((a, b) => (rankings.weeks[a] ? rankings.weeks[a].o : 99) - (rankings.weeks[b] ? rankings.weeks[b].o : 99));
@@ -359,7 +361,7 @@ function powerPanel(withLink) {
   const wlab = rankings.weeks[weeks[weeks.length - 1]] ? rankings.weeks[weeks[weeks.length - 1]].l : weeks[weeks.length - 1];
   return h("div", { class: "panel" }, h("h2", { class: "hm" }, "DNN " + rankings.label), h("p", { class: "muted", style: "margin:0 0 6px" }, wlab + ", " + season),
     cur.map((id, i) => { const pi = prev ? prev.indexOf(id) : -1, d = pi < 0 ? 0 : pi - i;
-      return h("div", { class: "rank" }, h("span", { class: "no" }, i + 1), h("span", { class: "nm" }, teamCell(id, { short: true })),
+      return h("div", { class: "rank" }, h("span", { class: "no" }, i + 1), h("span", { class: "nm" }, teamCell(id, { short: true }), recText(id) ? h("div", { class: "rec" }, recText(id)) : null),
         h("span", { class: "mv " + (d > 0 ? "up" : d < 0 ? "dn" : "eq") }, d > 0 ? "\u25B2 " + d : d < 0 ? "\u25BC " + -d : "\u2013")); }),
     withLink ? h("p", { style: "margin:8px 0 0" }, h("a", { href: "#/rankings" }, "Full rankings \u2192")) : null);
 }
@@ -379,7 +381,7 @@ async function pageRankings() {
       items.map(i => { const t = tm(i.t), r = t.human ? recOf(i.t) : null;
         return h("div", { class: "rank" + (t.human ? " hl" : "") }, h("span", { class: "no" }, i.r), h("span", { class: "nm" }, teamCell(i.t)), r ? h("span", { class: "rec" }, rec(r.w, r.l)) : null); }));
   }
-  const pw = powerPanel(false) || h("div", { class: "panel" }, h("h2", { class: "hm" }, "DNN " + rankings.label), h("p", { class: "muted" }, "No DNN rankings yet for the " + season + " season."));
+  const pw = powerPanel(false, await getSeason(season)) || h("div", { class: "panel" }, h("h2", { class: "hm" }, "DNN " + rankings.label), h("p", { class: "muted" }, "No DNN rankings yet for the " + season + " season."));
   out.push(h("div", { class: "cols rg" }, top, pw));
   return out;
 }
@@ -735,7 +737,7 @@ async function pageHome() {
     }
   }
   // power rankings with movement
-  const pp = powerPanel(true); if (pp) row.append(pp);
+  const pp = powerPanel(true, sd); if (pp) row.append(pp);
   // latest results
   const wks = weekChoices(sd.games);
   if (wks.length) {
